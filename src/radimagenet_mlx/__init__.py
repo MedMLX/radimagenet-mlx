@@ -8,22 +8,22 @@ from importlib import import_module
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from radimagenet_mlx.densenet_model import (
-        RadImageNetDenseNet121Mlx as RadImageNetDenseNet121Mlx,
-    )
     from radimagenet_mlx.features import POOLED_OUTPUT_LAYER as POOLED_OUTPUT_LAYER
     from radimagenet_mlx.features import global_average_pool as global_average_pool
     from radimagenet_mlx.graph import Architecture as Architecture
-    from radimagenet_mlx.inception_resnet_v2_model import (
-        RadImageNetInceptionResNetV2Mlx as RadImageNetInceptionResNetV2Mlx,
-    )
-    from radimagenet_mlx.inception_v3_model import (
-        RadImageNetInceptionV3Mlx as RadImageNetInceptionV3Mlx,
-    )
     from radimagenet_mlx.medmlx import load_model as load_model
     from radimagenet_mlx.medmlx import prepare_image as prepare_image
     from radimagenet_mlx.medmlx import run as run
     from radimagenet_mlx.mlx_model import OUTPUT_LAYER as OUTPUT_LAYER
+    from radimagenet_mlx.mlx_model import (
+        RadImageNetDenseNet121Mlx as RadImageNetDenseNet121Mlx,
+    )
+    from radimagenet_mlx.mlx_model import (
+        RadImageNetInceptionResNetV2Mlx as RadImageNetInceptionResNetV2Mlx,
+    )
+    from radimagenet_mlx.mlx_model import (
+        RadImageNetInceptionV3Mlx as RadImageNetInceptionV3Mlx,
+    )
     from radimagenet_mlx.mlx_model import RadImageNetMlx as RadImageNetMlx
     from radimagenet_mlx.mlx_model import RadImageNetResNet50Mlx as RadImageNetResNet50Mlx
 
@@ -34,9 +34,9 @@ _EXPORTS = {
     "RadImageNetMlx": "radimagenet_mlx.mlx_model",
     "OUTPUT_LAYER": "radimagenet_mlx.mlx_model",
     "POOLED_OUTPUT_LAYER": "radimagenet_mlx.features",
-    "RadImageNetDenseNet121Mlx": "radimagenet_mlx.densenet_model",
-    "RadImageNetInceptionResNetV2Mlx": "radimagenet_mlx.inception_resnet_v2_model",
-    "RadImageNetInceptionV3Mlx": "radimagenet_mlx.inception_v3_model",
+    "RadImageNetDenseNet121Mlx": "radimagenet_mlx.mlx_model",
+    "RadImageNetInceptionResNetV2Mlx": "radimagenet_mlx.mlx_model",
+    "RadImageNetInceptionV3Mlx": "radimagenet_mlx.mlx_model",
     "RadImageNetResNet50Mlx": "radimagenet_mlx.mlx_model",
     "global_average_pool": "radimagenet_mlx.features",
     "run": "radimagenet_mlx.medmlx",

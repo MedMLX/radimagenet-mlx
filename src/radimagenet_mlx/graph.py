@@ -288,7 +288,7 @@ def number(value: JsonValue) -> float:
 
 def pair(value: JsonValue) -> tuple[int, int]:
     """Expand an integer or parse a two-element spatial pair."""
-    if isinstance(value, int):
+    if isinstance(value, int) and not isinstance(value, bool):
         return value, value
     values = list_value(value)
     if len(values) != 2:

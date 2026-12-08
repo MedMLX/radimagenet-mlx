@@ -9,8 +9,9 @@ from typing import TYPE_CHECKING, cast
 
 import numpy as np
 from medmlx_core.errors import AssetNotReadyError
+from medmlx_core.runtime import import_mlx
+from medmlx_core.typing import MlxRuntime
 
-from radimagenet_mlx._runtime import import_mlx
 from radimagenet_mlx._typing import FloatArray, JsonValue
 from radimagenet_mlx.graph import (
     BatchNorm,
@@ -21,6 +22,7 @@ from radimagenet_mlx.graph import (
     Input,
     Merge,
     Node,
+    ResidualScale,
     parse_graph,
 )
 
@@ -100,8 +102,12 @@ def _shapes(graph: Graph) -> dict[str, dict[str, tuple[int, ...]]]:
             rank = ranks_in[0]
         if isinstance(op, Dense) and rank != 2:
             raise ValueError(f"Classifier Dense must consume pooled features: {node.name}")
-        if isinstance(op, Merge) and (
-            len(set(ranks_in)) != 1 or (not op.concatenate and len(set(incoming)) != 1)
+        if (
+            isinstance(op, Merge)
+            and (len(set(ranks_in)) != 1 or (not op.concatenate and len(set(incoming)) != 1))
+        ) or (
+            isinstance(op, ResidualScale)
+            and (len(set(ranks_in)) != 1 or len(set(incoming)) != 1)
         ):
             raise ValueError(f"Incompatible tensor merge: {node.name}")
         expected[node.name] = _weight_shapes(node, count)
@@ -122,7 +128,7 @@ def _shapes(graph: Graph) -> dict[str, dict[str, tuple[int, ...]]]:
 
 def _load_native_safetensors(path: Path) -> NativeCheckpoint:
     """Load declarative graph metadata and finite FP32 tensors in MLX layout."""
-    mx = import_mlx()
+    mx = cast(MlxRuntime, import_mlx())
     try:
         tensors, metadata = mx.load(str(path), format="safetensors", return_metadata=True)
         raw = metadata.get("model_config")

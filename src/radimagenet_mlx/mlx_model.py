@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from functools import cache
 from importlib import import_module
 from pathlib import Path
-from typing import TYPE_CHECKING, ClassVar, Protocol, cast
+from typing import TYPE_CHECKING, ClassVar, Literal, Protocol, cast
 
 import numpy as np
 from medmlx_core.errors import AssetNotReadyError
@@ -41,6 +41,9 @@ if TYPE_CHECKING:
 
 mx = cast(MlxRuntime, import_mlx())
 OUTPUT_LAYER = ARCHITECTURES[Architecture.RESNET50].spatial
+
+
+_Output = Literal["pooled", "spatial", "predictions", "all"]
 
 
 class PoolRuntime(Protocol):
@@ -188,7 +191,7 @@ class RadImageNetMlx:
 
     def __init__(
         self, checkpoint: Path, *, architecture: Architecture | None = None,
-        compile_graph: bool = True,
+        compile_graph: bool = True, fold_batch_norm: bool = False,
     ) -> None:
         """Load a supported graph and prepare its MLX weights and normalization scales."""
         saved = load_native_checkpoint(checkpoint)
@@ -211,22 +214,53 @@ class RadImageNetMlx:
                 if node.operation.scale:
                     scale = scale * self.weights[f"{node.name}/gamma"]
                 self._batch_norm_scales[node.name] = scale
-        self._executors: dict[str, Callable[[array], tuple[array, array]]] = {}
+        self._folded_norms = self._fold_batch_norm() if fold_batch_norm else set[str]()
+        self._executors: dict[_Output, Callable[[array], tuple[array, ...]]] = {}
         mx.eval(*self.weights.values(), *self._batch_norm_scales.values())
+
+    def _fold_batch_norm(self) -> set[str]:
+        """Absorb single-consumer linear convolution normalization into OHWI weights."""
+        nodes = {node.name: node for node in self.graph.nodes}
+        folded: set[str] = set()
+        for node in self.graph.nodes:
+            norm = node.operation
+            if not isinstance(norm, BatchNorm):
+                continue
+            source = nodes[node.inputs[0].source]
+            conv, name = source.operation, source.name
+            if (
+                not isinstance(conv, Conv) or conv.activation != Activation.LINEAR
+                or self._consumers[name] != 1 or name in (self.graph.spatial, self.graph.output)
+            ):
+                continue
+            scale = self._batch_norm_scales[node.name]
+            mean = self.weights[f"{node.name}/moving_mean"]
+            bias = self.weights[f"{name}/bias"] - mean if conv.bias else -mean
+            bias = bias * scale
+            if norm.center:
+                bias = bias + self.weights[f"{node.name}/beta"]
+            kernel = self.weights[f"{name}/kernel"]
+            self.weights[f"{name}/kernel"] = kernel * scale[:, None, None, None]
+            self.weights[f"{name}/bias"] = bias
+            folded.add(node.name)
+        return folded
 
     @property
     def has_classifier(self) -> bool:
         """Report whether the saved graph contains a Dense classifier."""
         return any(isinstance(node.operation, Dense) for node in self.graph.nodes)
 
-    def _build_plan(self, target: str) -> tuple[tuple[_Step, ...], int, int, int]:
+    def _build_plan(
+        self, target: str, *, keep_spatial: bool,
+    ) -> tuple[tuple[_Step, ...], int, int, int]:
         """Compile a static slot-indexed DAG prefix up to ``target``."""
         slots: dict[str, int] = {self.graph.input: 0}
         consumers = self._consumers.copy()
         steps: list[_Step] = []
         spatial_slot: int | None = None
         for node in self.graph.nodes[1:]:
-            op, name = node.operation, node.name
+            name = node.name
+            op = Activation.LINEAR if name in self._folded_norms else node.operation
             in_slots = tuple(slots[edge.source] for edge in node.inputs)
             out_slot = len(slots)
             slots[name] = out_slot
@@ -236,13 +270,14 @@ class RadImageNetMlx:
             for edge in node.inputs:
                 consumers[edge.source] -= 1
                 source_slot = slots[edge.source]
-                if consumers[edge.source] == 0 and source_slot != spatial_slot:
+                retain = keep_spatial and source_slot == spatial_slot
+                if consumers[edge.source] == 0 and not retain:
                     release.append(source_slot)
             kernel = bias = mean = scale = beta = None
             pool: ArrayLayer | None = None
             if isinstance(op, Conv):
                 kernel = self.weights[f"{name}/kernel"]
-                bias = self.weights[f"{name}/bias"] if op.bias else None
+                bias = self.weights.get(f"{name}/bias")
             elif isinstance(op, BatchNorm):
                 mean = self.weights[f"{name}/moving_mean"]
                 scale = self._batch_norm_scales[name]
@@ -272,14 +307,18 @@ class RadImageNetMlx:
                 return tuple(steps), len(slots), out_slot, spatial_slot
         raise ValueError(f"Missing output tensor: {target}")
 
-    def _executor_for(self, target: str) -> Callable[[array], tuple[array, array]]:
-        """Build the graph executor for the requested output and cache it for reuse."""
-        compiled = self._executors.get(target)
+    def _executor_for(self, selection: _Output) -> Callable[[array], tuple[array, ...]]:
+        """Cache one graph per requested result, including pooling inside that graph."""
+        compiled = self._executors.get(selection)
         if compiled is not None:
             return compiled
-        plan, slot_count, target_slot, spatial_slot = self._build_plan(target)
+        classifier = selection in ("predictions", "all") and self.has_classifier
+        target = self.graph.output if classifier else self.graph.spatial
+        plan, slot_count, target_slot, spatial_slot = self._build_plan(
+            target, keep_spatial=selection == "all",
+        )
 
-        def execute(x: array) -> tuple[array, array]:
+        def execute(x: array) -> tuple[array, ...]:
             values: list[array | None] = [None] * slot_count
             values[0] = x
             for step in plan:
@@ -292,16 +331,22 @@ class RadImageNetMlx:
                 for dead in step.release_slots:
                     values[dead] = None
             output = values[target_slot]
-            spatial = values[spatial_slot]
-            assert output is not None and spatial is not None
-            return output, spatial
+            assert output is not None
+            if selection == "pooled":
+                return (native_average_pool(output, mx),)
+            if selection == "all":
+                spatial = values[spatial_slot]
+                assert spatial is not None
+                features = (spatial, native_average_pool(spatial, mx))
+                return (*features, output) if classifier else features
+            return (output,)
 
         compiled = mx.compile(execute) if self._compile_graph else execute
-        self._executors[target] = compiled
+        self._executors[selection] = compiled
         return compiled
 
-    def _forward(self, images: HostArray, target: str) -> tuple[array, array]:
-        """Run the graph prefix for ``target``, returning ``(output, spatial)``."""
+    def _forward(self, images: HostArray | array, selection: _Output) -> tuple[array, ...]:
+        """Validate the prepared image batch and run the requested graph outputs."""
         if images.ndim != 4 or images.shape[-1] != 3 or min(images.shape) <= 0:
             raise ValueError(f"RadImageNet MLX expects BxHxWx3, got {images.shape}")
         spec = self.graph.nodes[0].operation
@@ -317,15 +362,17 @@ class RadImageNetMlx:
             for size, actual in zip(spec.size, images.shape[1:3], strict=True)
         ):
             raise ValueError(f"Checkpoint input spatial shape is fixed: {spec.size}")
-        compiled = self._executor_for(target)
-        return compiled(mx.array(np.asarray(images, dtype=np.float32)))
+        compiled = self._executor_for(selection)
+        if isinstance(images, np.ndarray):
+            return compiled(mx.array(np.asarray(images, dtype=np.float32)))
+        return compiled(images.astype(mx.float32))
 
     def spatial_features(self, images: HostArray) -> FloatArray:
         """Return the last spatial backbone tensor, float32 ``(B, H, W, C)``.
 
         ``C`` is 1024, 1536 or 2048 depending on the architecture.
         """
-        output = self._forward(images, self.graph.spatial)[0]
+        output = self._forward(images, "spatial")[0]
         mx.eval(output)
         return np.asarray(output, dtype=np.float32).copy()
 
@@ -335,22 +382,22 @@ class RadImageNetMlx:
         Returns spatial ``(B, H, W, C)`` and pooled ``(B, C)`` float32 arrays, plus the
         classifier output ``(B, classes)`` when the checkpoint has one (else ``None``).
         """
-        target = self.graph.output if self.has_classifier else self.graph.spatial
-        output, spatial = self._forward(images, target)
-        pooled = native_average_pool(spatial, mx)
-        mx.eval(spatial, pooled, output)
-        predictions = np.asarray(output, dtype=np.float32).copy() if self.has_classifier else None
+        spatial, pooled, *classifier = self._forward(images, "all")
+        mx.eval(spatial, pooled, *classifier)
+        predictions = np.asarray(classifier[0], dtype=np.float32).copy() if classifier else None
         return Inference(
             np.asarray(spatial, dtype=np.float32).copy(),
             np.asarray(pooled, dtype=np.float32).copy(),
             predictions,
         )
 
+    def features_mlx(self, images: array) -> array:
+        """Return lazy float32 pooled embeddings on device for a prepared NHWC batch."""
+        return self._forward(images, "pooled")[0]
+
     def features(self, images: HostArray) -> FloatArray:
         """Return global-average-pooled backbone features, float32 ``(B, C)``."""
-        value = native_average_pool(
-            self._forward(images, self.graph.spatial)[0], mx
-        )
+        value = self._forward(images, "pooled")[0]
         mx.eval(value)
         return np.asarray(value, dtype=np.float32).copy()
 
@@ -362,7 +409,7 @@ class RadImageNetMlx:
         """
         if not self.has_classifier:
             raise AssetNotReadyError("This no-top checkpoint has no supplied trained classifier")
-        output = self._forward(images, self.graph.output)[0]
+        output = self._forward(images, "predictions")[0]
         mx.eval(output)
         return np.asarray(output, dtype=np.float32).copy()
 

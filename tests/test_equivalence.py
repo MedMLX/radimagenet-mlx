@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, cast
 import numpy as np
 import pytest
 from _reference_checkpoint import load_reference, write_native_checkpoint
+from medmlx_core.typing import ArrayFactory
 
 from radimagenet_mlx._typing import FloatArray
 
@@ -46,6 +47,8 @@ def test_resnet50_matches_keras(
 
 def test_resnet50_matches_keras_with_initialized_normalization(tmp_path: Path) -> None:
     """Compare default BN epsilons and seed-0 normalization state with Keras."""
+    import mlx.core as mx
+
     from radimagenet_mlx import RadImageNetResNet50Mlx
 
     recipe = load_reference(FIXTURES / "keras_initialized_checkpoint.npz")
@@ -58,10 +61,14 @@ def test_resnet50_matches_keras_with_initialized_normalization(tmp_path: Path) -
     fixture = load_reference(FIXTURES / "keras_resnet50_initialized.npz")
     model = RadImageNetResNet50Mlx(checkpoint)
     spatial = model.spatial_features(fixture["images"])
-    pooled = model(fixture["images"])
+    pooled = model.features_mlx(cast(ArrayFactory, mx.array)(fixture["images"]))
+    assert isinstance(pooled, mx.array)
     assert spatial.shape == fixture["spatial"].shape == (2, 2, 2, 2048)
     assert pooled.shape == fixture["pooled"].shape == (2, 2048)
     # Bound for this case: 1e-4 absolute + 1e-4 relative.
     np.testing.assert_allclose(spatial, cast(FloatArray, fixture["spatial"]), rtol=1e-4, atol=1e-4)
-    np.testing.assert_allclose(pooled, cast(FloatArray, fixture["pooled"]), rtol=1e-4, atol=1e-4)
+    np.testing.assert_allclose(
+        np.asarray(pooled, dtype=np.float32), fixture["pooled"].astype(np.float32),
+        rtol=1e-4, atol=1e-4,
+    )
 

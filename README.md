@@ -161,6 +161,9 @@ spatial = encoder.spatial_features(images)  # (1, 7, 7, 2048)
   enforce it.
 - `extract(images)` returns spatial features, pooled features and any classifier
   predictions in one pass, and `predict` refuses checkpoints without a classifier.
+- `RadImageNetMlx(checkpoint_file, fold_batch_norm=True)` folds eligible inference BatchNorm
+  layers into their convolutions. The default preserves checkpoint arithmetic order.
+- `features_mlx(images)` takes a prepared MLX batch and returns pooled embeddings on device.
 - Encoders take prepared `BxHxWx3` arrays and do not check them for finite values.
 - Checkpoints without a fixed input size default to 224×224 for ResNet50 and
   DenseNet121 and 299×299 for the Inception families (minimum 32 and 75).

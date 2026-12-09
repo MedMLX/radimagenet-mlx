@@ -87,8 +87,9 @@ def _as_keras2(config: JsonObject) -> JsonObject:
 @pytest.mark.metal
 @pytest.mark.parametrize("family", list(Architecture))
 @pytest.mark.parametrize("suffix", ["spatial", "classifier"])
+@pytest.mark.parametrize("fold_batch_norm", [False, True])
 def test_complete_application_matches_independent_keras(
-    tmp_path: Path, family: Architecture, suffix: str,
+    tmp_path: Path, family: Architecture, suffix: str, fold_batch_norm: bool,
 ) -> None:
     """Compare seeded backbones, pooled features and optional classifiers with Keras."""
     from radimagenet_mlx import RadImageNetMlx
@@ -96,7 +97,7 @@ def test_complete_application_matches_independent_keras(
     saved = recipe(family, suffix)
     path = tmp_path / "model.safetensors"
     checkpoint(path, saved)
-    model = RadImageNetMlx(path, architecture=family)
+    model = RadImageNetMlx(path, architecture=family, fold_batch_norm=fold_batch_norm)
     images = cast(FloatArray, saved["images"])
     result = model.extract(images)
     backbone = recipe(family, "spatial")["expected"]

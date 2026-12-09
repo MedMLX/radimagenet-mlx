@@ -186,11 +186,15 @@ class RadImageNetMlx:
     ``AssetNotReadyError`` for an invalid checkpoint or a different family.
     """
 
-    def __init__(self, checkpoint: Path, *, architecture: Architecture | None = None) -> None:
+    def __init__(
+        self, checkpoint: Path, *, architecture: Architecture | None = None,
+        compile_graph: bool = True,
+    ) -> None:
         """Load a supported graph and prepare its MLX weights and normalization scales."""
         saved = load_native_checkpoint(checkpoint)
         if architecture is not None and saved.graph.architecture != architecture:
             raise AssetNotReadyError(f"Expected {architecture}, got {saved.graph.architecture}")
+        self._compile_graph = compile_graph
         self.graph = saved.graph
         self.weights = saved.weights
         # Checkpoint parameters are fixed inference state. Preserve the original
@@ -207,7 +211,7 @@ class RadImageNetMlx:
                 if node.operation.scale:
                     scale = scale * self.weights[f"{node.name}/gamma"]
                 self._batch_norm_scales[node.name] = scale
-        self._compiled: dict[str, Callable[[array], tuple[array, array]]] = {}
+        self._executors: dict[str, Callable[[array], tuple[array, array]]] = {}
         mx.eval(*self.weights.values(), *self._batch_norm_scales.values())
 
     @property
@@ -268,9 +272,9 @@ class RadImageNetMlx:
                 return tuple(steps), len(slots), out_slot, spatial_slot
         raise ValueError(f"Missing output tensor: {target}")
 
-    def _compiled_for(self, target: str) -> Callable[[array], tuple[array, array]]:
-        """Return and cache the ``mx.compile`` graph executor for ``target``."""
-        compiled = self._compiled.get(target)
+    def _executor_for(self, target: str) -> Callable[[array], tuple[array, array]]:
+        """Build the graph executor for the requested output and cache it for reuse."""
+        compiled = self._executors.get(target)
         if compiled is not None:
             return compiled
         plan, slot_count, target_slot, spatial_slot = self._build_plan(target)
@@ -292,12 +296,12 @@ class RadImageNetMlx:
             assert output is not None and spatial is not None
             return output, spatial
 
-        compiled = mx.compile(execute)
-        self._compiled[target] = compiled
+        compiled = mx.compile(execute) if self._compile_graph else execute
+        self._executors[target] = compiled
         return compiled
 
     def _forward(self, images: HostArray, target: str) -> tuple[array, array]:
-        """Run the compiled graph prefix for ``target``, returning ``(output, spatial)``."""
+        """Run the graph prefix for ``target``, returning ``(output, spatial)``."""
         if images.ndim != 4 or images.shape[-1] != 3 or min(images.shape) <= 0:
             raise ValueError(f"RadImageNet MLX expects BxHxWx3, got {images.shape}")
         spec = self.graph.nodes[0].operation
@@ -313,7 +317,7 @@ class RadImageNetMlx:
             for size, actual in zip(spec.size, images.shape[1:3], strict=True)
         ):
             raise ValueError(f"Checkpoint input spatial shape is fixed: {spec.size}")
-        compiled = self._compiled_for(target)
+        compiled = self._executor_for(target)
         return compiled(mx.array(np.asarray(images, dtype=np.float32)))
 
     def spatial_features(self, images: HostArray) -> FloatArray:

@@ -386,7 +386,7 @@ def run(
         )
         from radimagenet_mlx.mlx_model import RadImageNetMlx
 
-        encoder = RadImageNetMlx(checkpoint, architecture=architecture)
+        encoder = RadImageNetMlx(checkpoint, architecture=architecture, compile_graph=False)
         return _extract_image(encoder, checkpoint, decoded, targets, selected)
 
 

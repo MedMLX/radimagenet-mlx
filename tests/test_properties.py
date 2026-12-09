@@ -53,8 +53,11 @@ ARTIFACT_ROLES = ("features", "spatial_features", "predictions", "metadata")
 class _StubEncoder:
     """Fast deterministic encoder stand-in exercising public ``medmlx.run`` publication."""
 
-    def __init__(self, checkpoint: Path, *, architecture: Architecture | None = None) -> None:
-        del checkpoint, architecture
+    def __init__(
+        self, checkpoint: Path, *, architecture: Architecture | None = None,
+        compile_graph: bool = True,
+    ) -> None:
+        del checkpoint, architecture, compile_graph
         has_classifier = self._has_classifier
         self.graph = Graph(
             architecture=Architecture.RESNET50,

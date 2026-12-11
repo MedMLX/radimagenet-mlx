@@ -1,16 +1,18 @@
 <div align="center">
 
-# radimagenet-mlx
+# RadImageNet
 
 Extract radiology-image features with native MLX RadImageNet encoders: ResNet50, DenseNet121, InceptionV3 and InceptionResNetV2.
 
-[![PyPI](https://img.shields.io/pypi/v/radimagenet-mlx)](https://pypi.org/project/radimagenet-mlx/)
-[![Python](https://img.shields.io/pypi/pyversions/radimagenet-mlx)](https://pypi.org/project/radimagenet-mlx/)
+[![PyPI](https://img.shields.io/pypi/v/radimagenet-mlx?color=555555)](https://pypi.org/project/radimagenet-mlx/)
+[![Python](https://img.shields.io/pypi/pyversions/radimagenet-mlx?color=555555)](https://pypi.org/project/radimagenet-mlx/)
 [![Downloads](https://raw.githubusercontent.com/MedMLX/.github/badges/radimagenet-mlx.svg)](https://github.com/MedMLX/.github/blob/badges/README.md)
-[![License](https://img.shields.io/badge/License-Apache_2.0-blue)](https://github.com/MedMLX/radimagenet-mlx/blob/v0.4.2/LICENSE)
+[![License](https://img.shields.io/badge/License-Apache_2.0-555555)](https://github.com/MedMLX/radimagenet-mlx/blob/v0.4.2/LICENSE)
 [![Apple Silicon](https://img.shields.io/badge/Apple_Silicon-MLX-black?logo=apple)](https://github.com/ml-explore/mlx)
-[![Hugging Face](https://img.shields.io/badge/%F0%9F%A4%97_Hugging_Face-weights-yellow)](https://huggingface.co/MedMLX/radimagenet-mlx)
+[![Hugging Face](https://img.shields.io/badge/Hugging_Face-weights-555555)](https://huggingface.co/MedMLX/radimagenet-mlx)
 [![MedMLX](https://img.shields.io/badge/MedMLX-runtime-A51C30)](https://github.com/MedMLX/medmlx)
+
+[Model guide](https://medmlx.org/models/radimagenet-mlx/) · [Weights](https://huggingface.co/MedMLX/radimagenet-mlx) · [Original model](https://github.com/BMEII-AI/RadImageNet)
 
 <img src="https://raw.githubusercontent.com/MedMLX/radimagenet-mlx/main/docs/showcase.png" alt="RadImageNet ResNet50 7×7 spatial PCA, spatial feature energy and 2048-D pooled feature profile across a chest CT" width="100%">
 

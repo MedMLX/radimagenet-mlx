@@ -12,7 +12,9 @@ Extract radiology-image features with native MLX RadImageNet encoders: ResNet50,
 [![Hugging Face](https://img.shields.io/badge/%F0%9F%A4%97_Hugging_Face-weights-yellow)](https://huggingface.co/MedMLX/radimagenet-mlx)
 [![MedMLX](https://img.shields.io/badge/MedMLX-runtime-A51C30)](https://github.com/MedMLX/medmlx)
 
-<img src="https://raw.githubusercontent.com/MedMLX/radimagenet-mlx/main/docs/showcase.png" alt="RadImageNet encoder features from radiology images" width="100%">
+<img src="https://raw.githubusercontent.com/MedMLX/radimagenet-mlx/main/docs/showcase.png" alt="RadImageNet ResNet50 7×7 spatial PCA, spatial feature energy and 2048-D pooled feature profile across a chest CT" width="100%">
+
+<sub>ResNet50 spatial and pooled features across 148 slices of a [LUNA16](https://doi.org/10.5281/zenodo.3723295) chest CT (Setio et al., 2017; CC BY 4.0, derived from [LIDC-IDRI](https://doi.org/10.7937/K9/TCIA.2015.LO9QL9SX), CC BY 3.0).</sub>
 
 </div>
 

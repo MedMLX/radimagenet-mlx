@@ -129,14 +129,17 @@ def _decode_image(path: Path) -> Image.Image:
         ) from error
 
 
-def _prepare_rgb(image: Image.Image, size: tuple[int, int]) -> FloatArray:
-    """Resize a decoded RGB image once, then apply the unchanged upstream transform."""
+def _prepare_rgb(
+    image: Image.Image, size: tuple[int, int], out: FloatArray | None = None
+) -> FloatArray:
+    """Resize once and pack BGR bytes before expanding into the float32 batch."""
     with image.resize((size[1], size[0]), resample=Image.Resampling.NEAREST) as resized:
-        array = np.asarray(resized, dtype=np.float32)[None, ...]
-    array = array[..., ::-1].copy()
-    array -= np.array([103.939, 116.779, 123.68], dtype=np.float32)
-    array *= 1.0 / 255
-    return array
+        pixels = np.frombuffer(resized.tobytes("raw", "BGR"), dtype=np.uint8).reshape(1, *size, 3)
+    if out is None:
+        out = np.empty(pixels.shape, dtype=np.float32)
+    np.subtract(pixels, np.array([103.939, 116.779, 123.68], dtype=np.float32), out=out)
+    out *= 1.0 / 255
+    return out
 
 
 def _architecture(model: str) -> Architecture:
@@ -295,12 +298,14 @@ class RadImageNetModel:
                 array = np.empty((len(chunk), *encoder.graph.input_size, 3), dtype=np.float32)
                 for index, (source, _targets) in enumerate(chunk):
                     if first is not None:
-                        array[index] = _prepare_rgb(first, encoder.graph.input_size)[0]
+                        _prepare_rgb(first, encoder.graph.input_size, array[index : index + 1])
                         first.close()
                         first = None
                     else:
                         with _decode_image(source) as decoded:
-                            array[index] = _prepare_rgb(decoded, encoder.graph.input_size)[0]
+                            _prepare_rgb(
+                                decoded, encoder.graph.input_size, array[index : index + 1]
+                            )
                 features, spatial, predictions = _infer(encoder, array, selected)
                 for index, (_source, targets) in enumerate(chunk):
                     yield _write_features(

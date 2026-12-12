@@ -12,8 +12,11 @@ Supported saved models may also include a Dense classifier.
 from __future__ import annotations
 
 import json
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Generator, Iterator, Sequence
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import ExitStack, closing, contextmanager
 from pathlib import Path
+from threading import Lock
 from typing import TYPE_CHECKING, Literal, Self, cast
 
 import numpy as np
@@ -104,7 +107,7 @@ def prepare_image(path: Path, size: tuple[int, int] = INPUT_SIZE) -> FloatArray:
     and ``rescale=1./255``: ``preprocess_input`` (default ``mode="caffe"``) runs before
     ``rescale``. One route serves all four backbones; only ``size`` differs.
 
-    The RGB step is Pillow's ``convert("RGB")``, as in Keras ``load_img``: 16-bit,
+    Non-RGB frames use Pillow's ``convert("RGB")``, as in Keras ``load_img``: 16-bit,
     32-bit and float pixels are clipped to 0-255 without rescaling (a 16-bit
     radiograph becomes almost uniformly 255), so pass 8-bit images.
 
@@ -116,17 +119,30 @@ def prepare_image(path: Path, size: tuple[int, int] = INPUT_SIZE) -> FloatArray:
         return _prepare_rgb(image, size)
 
 
-def _decode_image(path: Path) -> Image.Image:
-    """Fully decode the first frame into an owned RGB image before loading weights."""
-    try:
-        with Image.open(path) as source:
-            image = source.convert("RGB")
-            image.load()
-            return image
-    except (OSError, ValueError) as error:
-        raise InvalidInputError(
-            f"RadImageNet requires a 2D image file Pillow can read (PNG or JPEG): {path}: {error}"
-        ) from error
+@contextmanager
+def _decode_image(
+    path: Path, *, release_small: Callable[[], None] | None = None,
+) -> Generator[Image.Image]:
+    """Decode the first frame and release its pixels after use."""
+    with ExitStack() as resources:
+        try:
+            with Image.open(path) as source:
+                if release_small is not None and source.width * source.height <= (1 << 20):
+                    release_small()
+                # A failed future retains its traceback. Close even a partially decoded core.
+                if source.mode == "RGB":
+                    image = source
+                else:
+                    with closing(source):
+                        image = source.convert("RGB")
+                resources.callback(image.close)
+                image.load()
+        except (OSError, ValueError) as error:
+            raise InvalidInputError(
+                f"RadImageNet requires a 2D image file Pillow can read (PNG or JPEG): "
+                f"{path}: {error}"
+            ) from error
+        yield image
 
 
 def _prepare_rgb(
@@ -140,6 +156,27 @@ def _prepare_rgb(
     np.subtract(pixels, np.array([103.939, 116.779, 123.68], dtype=np.float32), out=out)
     out *= 1.0 / 255
     return out
+
+
+def _prepare_batch(paths: Sequence[Path], size: tuple[int, int], out: FloatArray) -> None:
+    """Decode into disjoint rows of one batch, reporting failures in input order."""
+    large_lock = Lock()
+
+    def prepare(index: int) -> None:
+        # Some codecs allocate their canvas in Image.open and keep it until object release.
+        with ExitStack() as gate:
+            gate.enter_context(large_lock)
+            with _decode_image(paths[index], release_small=gate.close) as image:
+                _prepare_rgb(image, size, out[index : index + 1])
+            del image
+
+    if len(paths) < 3:
+        for index in range(len(paths)):
+            prepare(index)
+    else:
+        # map raises in input order. Join before inference or publication of this batch.
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            list(pool.map(prepare, range(len(paths))))
 
 
 def _architecture(model: str) -> Architecture:
@@ -282,8 +319,8 @@ class RadImageNetModel:
         ):
             raise InvalidInputError("batch_size must be a positive integer")
         jobs = _batch_targets(image_paths, output_dirs, self.checkpoint, overwrite)
-        first: Image.Image | None = _decode_image(jobs[0][0])
-        try:
+        with ExitStack() as initial:
+            first: Image.Image | None = initial.enter_context(_decode_image(jobs[0][0]))
             encoder = self._network()
             spec = encoder.graph.nodes[0].operation
             if not isinstance(spec, Input):
@@ -296,16 +333,14 @@ class RadImageNetModel:
             for start in range(0, len(jobs), capacity):
                 chunk = jobs[start : start + capacity]
                 array = np.empty((len(chunk), *encoder.graph.input_size, 3), dtype=np.float32)
-                for index, (source, _targets) in enumerate(chunk):
-                    if first is not None:
-                        _prepare_rgb(first, encoder.graph.input_size, array[index : index + 1])
-                        first.close()
-                        first = None
-                    else:
-                        with _decode_image(source) as decoded:
-                            _prepare_rgb(
-                                decoded, encoder.graph.input_size, array[index : index + 1]
-                            )
+                offset = 0
+                if first is not None:
+                    _prepare_rgb(first, encoder.graph.input_size, array[:1])
+                    initial.close()
+                    first = None
+                    offset = 1
+                paths = [source for source, _targets in chunk[offset:]]
+                _prepare_batch(paths, encoder.graph.input_size, array[offset:])
                 features, spatial, predictions = _infer(encoder, array, selected)
                 for index, (_source, targets) in enumerate(chunk):
                     yield _write_features(
@@ -314,9 +349,6 @@ class RadImageNetModel:
                         None if predictions is None else predictions[index : index + 1],
                     )
                 del features, spatial, predictions, array
-        finally:
-            if first is not None:
-                first.close()
 
 
 def load_model(*, model: ModelId, weights_path: PathLike | None = None) -> RadImageNetModel:

@@ -150,7 +150,8 @@ def test_pooled_batch_session_matches_full_features(
     folder.mkdir()
     checkpoint = folder / medmlx.CHECKPOINT_FILES[family]
     _application_checkpoint(checkpoint, family, fixed_shape=fixed_shape)
-    images = [str(write_png(tmp_path, case)) for case in ("rgb", "slice_gray", "gray")]
+    cases = ("rgb", "slice_gray", "gray", "rgba", "rgb_downsample")
+    images = [str(write_png(tmp_path, case)) for case in cases]
     folders = [str(tmp_path / f"image-{i}") for i in range(len(images))]
     encoder = mlx_model.RadImageNetMlx(checkpoint)
     prepared = np.concatenate([
@@ -159,7 +160,7 @@ def test_pooled_batch_session_matches_full_features(
     expected = encoder.extract(prepared)
     np.testing.assert_array_equal(encoder.features(prepared), expected.features)
     with medmlx.load_model(model=MODEL_IDS[family], weights_path=folder) as session:
-        full = list(session.run_batch(image_paths=images, output_dirs=folders, batch_size=2))
+        full = list(session.run_batch(image_paths=images, output_dirs=folders, batch_size=4))
         for index, result in enumerate(full):
             assert result["details"]["schema_version"] == 3
             assert set(validate_outputs(result).artifacts) == set(result["outputs"])
@@ -176,7 +177,7 @@ def test_pooled_batch_session_matches_full_features(
 
         monkeypatch.setattr(mlx_model, "RadImageNetMlx", no_reload)
         pooled = list(session.run_batch(
-            image_paths=images, output_dirs=folders, batch_size=2,
+            image_paths=images, output_dirs=folders, batch_size=4,
             output_selection="pooled", overwrite=True,
         ))
         for index, result in enumerate(pooled):
@@ -192,6 +193,38 @@ def test_pooled_batch_session_matches_full_features(
             )
     with pytest.raises(RuntimeError, match="closed"):
         session.run(image_path=images[0], output_dir=str(tmp_path / "closed"))
+
+
+@pytest.mark.metal
+def test_batch_decode_failure_keeps_completed_images(tmp_path: Path, checkpoint: Path) -> None:
+    """Report the first bad input in order and leave the entire failed batch untouched."""
+    folder = tmp_path / "weights"
+    folder.mkdir()
+    (folder / medmlx.CHECKPOINT_FILES[Architecture.RESNET50]).symlink_to(checkpoint)
+    image = write_png(tmp_path, "rgb")
+    truncated = tmp_path / "truncated.png"
+    truncated.write_bytes(image.read_bytes()[:image.stat().st_size // 2])
+    invalid = tmp_path / "invalid.png"
+    invalid.write_bytes(b"not an image")
+    images = [image] * 5 + [truncated, invalid, image]
+    folders = [tmp_path / f"output-{i}" for i in range(len(images))]
+    for directory in folders:
+        directory.mkdir()
+        (directory / "features.npy").write_bytes(b"previous")
+    with medmlx.load_model(model="radimagenet-resnet50", weights_path=folder) as session:
+        results = session.run_batch(
+            image_paths=images, output_dirs=folders, batch_size=4,
+            output_selection="pooled", overwrite=True,
+        )
+        for directory in folders[:4]:
+            assert Path(next(results)["outputs"]["features"]) == directory / "features.npy"
+        with pytest.raises(InvalidInputError, match=r"truncated\.png"):
+            next(results)
+    for directory in folders[:4]:
+        assert np.load(directory / "features.npy").shape == (1, 2048)
+    for directory in folders[4:]:
+        assert (directory / "features.npy").read_bytes() == b"previous"
+        assert not (directory / "features.json").exists()
 
 
 @pytest.mark.metal

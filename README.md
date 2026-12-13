@@ -2,21 +2,21 @@
 
 # RadImageNet
 
-Extract radiology-image features with native MLX RadImageNet encoders: ResNet50, DenseNet121, InceptionV3 and InceptionResNetV2.
+Extract image features with four encoders trained on RadImageNet.
 
-[![PyPI](https://img.shields.io/pypi/v/radimagenet-mlx?color=555555)](https://pypi.org/project/radimagenet-mlx/)
-[![Python](https://img.shields.io/pypi/pyversions/radimagenet-mlx?color=555555)](https://pypi.org/project/radimagenet-mlx/)
+[![PyPI](https://img.shields.io/pypi/v/radimagenet-mlx)](https://pypi.org/project/radimagenet-mlx/)
+[![Python](https://img.shields.io/pypi/pyversions/radimagenet-mlx)](https://pypi.org/project/radimagenet-mlx/)
 [![Downloads](https://raw.githubusercontent.com/MedMLX/.github/badges/radimagenet-mlx.svg)](https://github.com/MedMLX/.github/blob/badges/README.md)
-[![License](https://img.shields.io/badge/License-Apache_2.0-555555)](https://github.com/MedMLX/radimagenet-mlx/blob/v0.4.2/LICENSE)
+[![License](https://img.shields.io/badge/License-Apache_2.0-blue)](https://github.com/MedMLX/radimagenet-mlx/blob/v0.4.2/LICENSE)
 [![Apple Silicon](https://img.shields.io/badge/Apple_Silicon-MLX-black?logo=apple)](https://github.com/ml-explore/mlx)
-[![Hugging Face](https://img.shields.io/badge/Hugging_Face-weights-555555)](https://huggingface.co/MedMLX/radimagenet-mlx)
-[![MedMLX](https://img.shields.io/badge/MedMLX-runtime-A51C30)](https://github.com/MedMLX/medmlx)
+[![Hugging Face](https://img.shields.io/badge/%F0%9F%A4%97_Hugging_Face-weights-yellow)](https://huggingface.co/MedMLX/radimagenet-mlx)
+[![MedMLX](https://img.shields.io/badge/MedMLX-A51C30)](https://github.com/MedMLX/medmlx)
 
-[Model guide](https://medmlx.org/models/radimagenet-mlx/) · [Weights](https://huggingface.co/MedMLX/radimagenet-mlx) · [Original model](https://github.com/BMEII-AI/RadImageNet)
-
-<img src="https://raw.githubusercontent.com/MedMLX/radimagenet-mlx/main/docs/showcase.png" alt="RadImageNet ResNet50 7×7 spatial PCA, spatial feature energy and 2048-D pooled feature profile across a chest CT" width="100%">
+<a href="https://medmlx.org/models/radimagenet-mlx/"><img src="https://raw.githubusercontent.com/MedMLX/radimagenet-mlx/main/docs/showcase.png" alt="RadImageNet ResNet50 7×7 spatial PCA, spatial feature energy and 2048-D pooled feature profile across a chest CT" width="100%"></a>
 
 <sub>ResNet50 spatial and pooled features across 148 slices of a [LUNA16](https://doi.org/10.5281/zenodo.3723295) chest CT (Setio et al., 2017; CC BY 4.0, derived from [LIDC-IDRI](https://doi.org/10.7937/K9/TCIA.2015.LO9QL9SX), CC BY 3.0).</sub>
+
+[Model guide](https://medmlx.org/models/radimagenet-mlx/) · [Weights](https://huggingface.co/MedMLX/radimagenet-mlx) · [Original model](https://github.com/BMEII-AI/RadImageNet)
 
 </div>
 
@@ -89,12 +89,15 @@ The published checkpoints declare 224×224 inputs:
 - **Preprocessing** follows the upstream RadImageNet example: RGB, nearest-neighbor
   resize to the checkpoint's input size, Caffe-style BGR mean subtraction, then scaling
   by 1/255.
-- **8-bit images only:** the RGB step is Pillow's conversion, as in Keras. It clips
-  16-bit, 32-bit and float pixels to 0–255 without rescaling, so a 16-bit radiograph
-  becomes almost uniformly white. Save such images as 8-bit first.
-- Output paths must differ from the input and from each other.
 - Missing or unreadable images raise `InvalidInputError`; missing or mismatched weights
   raise `AssetNotReadyError`.
+
+### Limits
+
+- **8-bit images only:** an image with 16-bit, 32-bit or float pixels raises
+  `InvalidInputError` naming its Pillow mode, because the RGB step would clip it to
+  0–255. Save such images as 8-bit first.
+- Output paths must differ from the input and from each other.
 
 ### Several images
 

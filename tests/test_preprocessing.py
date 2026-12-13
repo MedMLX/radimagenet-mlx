@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 from typing import cast
 
 import numpy as np
 import pytest
 from _reference_checkpoint import load_reference
+from medmlx_core.errors import InvalidInputError
+from PIL import Image
 
 from radimagenet_mlx import global_average_pool, prepare_image
 from radimagenet_mlx._typing import FloatArray
@@ -26,6 +29,21 @@ def test_prepare_image_matches_keras_directory_iterator(tmp_path: Path, case: st
     assert actual.dtype == expected.dtype == np.float32
     assert actual.shape == expected.shape == (1, 224, 224, 3)
     assert np.array_equal(actual, expected), case
+
+
+def test_prepare_image_rejects_16_bit_radiograph(tmp_path: Path) -> None:
+    """A 16-bit PNG made from a real radiograph raises instead of saturating to white."""
+    xray = Path(
+        os.environ.get("MEDMLX_TEST_XRAY", Path.home() / ".cache/medmlx/test-data/chest_xray.jpg")
+    )
+    if not xray.is_file():
+        pytest.skip("sourced chest radiograph is not available")
+    with Image.open(xray) as source:
+        gray = np.asarray(source.convert("L"), dtype=np.uint16)
+    path = tmp_path / "xray16.png"
+    Image.fromarray(gray * 257).save(path)
+    with pytest.raises(InvalidInputError, match=r"8-bit.*I;16"):
+        prepare_image(path)
 
 
 @pytest.mark.metal

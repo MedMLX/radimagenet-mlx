@@ -23,6 +23,7 @@ import numpy as np
 from medmlx_core.errors import AssetNotReadyError, InvalidInputError
 from medmlx_core.files import PathLike, input_file, output_targets, publish
 from medmlx_core.outputs import Artifact, artifact
+from medmlx_core.timing import measure_stage
 from medmlx_core.weights import weights_file, weights_revision
 from PIL import Image
 
@@ -39,7 +40,7 @@ if TYPE_CHECKING:
     from radimagenet_mlx.mlx_model import Inference, RadImageNetMlx
 
 
-def _declaration(model_id: str, label: str, peak_memory_gb: float) -> dict[str, str | float]:
+def _declaration(model_id: str, label: str, peak_memory_gb: float) -> dict[str, object]:
     """Build the MedMLX registration for one backbone; all share ``run``.
 
     ``peak_memory_gb`` is the measured MLX peak for a 1929x2207 chest radiograph.
@@ -51,6 +52,10 @@ def _declaration(model_id: str, label: str, peak_memory_gb: float) -> dict[str, 
         "cohort": "radimagenet_mlx.medmlx:load_model",
         "summary": f"Radiology-pretrained {label} features for one 2D image.",
         "peak_memory_gb": peak_memory_gb,
+        "example_arguments": {
+            "image_path": "chest_xray.png",
+            "output_dir": f"{model_id.replace('-', '_')}_out",
+        },
     }
 
 
@@ -107,12 +112,13 @@ def prepare_image(path: Path, size: tuple[int, int] = INPUT_SIZE) -> FloatArray:
     and ``rescale=1./255``: ``preprocess_input`` (default ``mode="caffe"``) runs before
     ``rescale``. One route serves all four backbones; only ``size`` differs.
 
-    Non-RGB frames use Pillow's ``convert("RGB")``, as in Keras ``load_img``: 16-bit,
-    32-bit and float pixels are clipped to 0-255 without rescaling (a 16-bit
-    radiograph becomes almost uniformly 255), so pass 8-bit images.
+    Non-RGB frames use Pillow's ``convert("RGB")``, as in Keras ``load_img``. Images
+    with 16-bit, 32-bit or float pixels (Pillow modes ``I``, ``F`` and ``I;16*``)
+    are rejected, since that conversion would clip them to 0-255; save them as 8-bit.
 
     Raises:
-        InvalidInputError: If Pillow cannot read ``path`` as a 2D image.
+        InvalidInputError: If Pillow cannot read ``path`` as a 2D image, or the image
+            has 16-bit, 32-bit or float pixels.
     """
 
     with _decode_image(path) as image:
@@ -123,10 +129,19 @@ def prepare_image(path: Path, size: tuple[int, int] = INPUT_SIZE) -> FloatArray:
 def _decode_image(
     path: Path, *, release_small: Callable[[], None] | None = None,
 ) -> Generator[Image.Image]:
-    """Decode the first frame and release its pixels after use."""
+    """Decode the first 8-bit frame before loading weights and release it after use.
+
+    Raises:
+        InvalidInputError: The file is unreadable, or its pixels are 16-bit, 32-bit or float.
+    """
     with ExitStack() as resources:
         try:
-            with Image.open(path) as source:
+            with measure_stage("preprocessing"), Image.open(path) as source:
+                if source.mode in ("I", "F") or source.mode.startswith("I;16"):
+                    raise InvalidInputError(
+                        f"RadImageNet requires an 8-bit image; {path} has Pillow mode "
+                        f"{source.mode}. Save the image as 8-bit."
+                    )
                 if release_small is not None and source.width * source.height <= (1 << 20):
                     release_small()
                 # A failed future retains its traceback. Close even a partially decoded core.
@@ -145,6 +160,7 @@ def _decode_image(
         yield image
 
 
+@measure_stage("preprocessing")
 def _prepare_rgb(
     image: Image.Image, size: tuple[int, int], out: FloatArray | None = None
 ) -> FloatArray:
@@ -158,6 +174,7 @@ def _prepare_rgb(
     return out
 
 
+@measure_stage("preprocessing")
 def _prepare_batch(paths: Sequence[Path], size: tuple[int, int], out: FloatArray) -> None:
     """Decode into disjoint rows of one batch, reporting failures in input order."""
     large_lock = Lock()
@@ -194,6 +211,7 @@ def _selection(value: str) -> OutputSelection:
     return value
 
 
+@measure_stage("loading")
 def _checkpoint(model: str, architecture: Architecture, weights_path: PathLike | None) -> Path:
     """Return the backbone's file in its weights folder, downloading the folder if omitted."""
     return weights_file(model, weights_path, CHECKPOINT_FILES[architecture])
@@ -283,7 +301,8 @@ class RadImageNetModel:
         if self._encoder is None:
             from radimagenet_mlx.mlx_model import RadImageNetMlx
 
-            self._encoder = RadImageNetMlx(self.checkpoint, architecture=self._architecture)
+            with measure_stage("loading"):
+                self._encoder = RadImageNetMlx(self.checkpoint, architecture=self._architecture)
         return self._encoder
 
     def run(
@@ -360,6 +379,7 @@ def load_model(*, model: ModelId, weights_path: PathLike | None = None) -> RadIm
     return RadImageNetModel(model=model, weights_path=weights_path)
 
 
+@measure_stage("inference")
 def _infer(
     encoder: RadImageNetMlx, array: FloatArray, selected: str,
 ) -> tuple[FloatArray, FloatArray | None, FloatArray | None]:
@@ -423,7 +443,8 @@ def run(
         )
         from radimagenet_mlx.mlx_model import RadImageNetMlx
 
-        encoder = RadImageNetMlx(checkpoint, architecture=architecture, compile_graph=False)
+        with measure_stage("loading"):
+            encoder = RadImageNetMlx(checkpoint, architecture=architecture, compile_graph=False)
         return _extract_image(encoder, checkpoint, decoded, targets, selected)
 
 
@@ -437,6 +458,7 @@ def _extract_image(
     return _write_features(encoder, checkpoint, targets, features, spatial, predictions)
 
 
+@measure_stage("writing")
 def _write_features(
     encoder: RadImageNetMlx, checkpoint: Path, targets: dict[str, Path],
     features: FloatArray, spatial_features: FloatArray | None, predictions: FloatArray | None,

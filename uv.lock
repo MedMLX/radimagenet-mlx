@@ -325,17 +325,14 @@ wheels = [
 
 [[package]]
 name = "medmlx-core"
-version = "0.3.2"
-source = { registry = "https://pypi.org/simple" }
+version = "0.3.7"
+source = { git = "https://github.com/MedMLX/medmlx.git?subdirectory=packages%2Fcore&rev=b74877ed8c49b0afba1fb8ff9886a1dd0138b2e3#b74877ed8c49b0afba1fb8ff9886a1dd0138b2e3" }
 dependencies = [
     { name = "httpx" },
     { name = "huggingface-hub" },
     { name = "mlx" },
     { name = "numpy" },
-]
-sdist = { url = "https://files.pythonhosted.org/packages/00/dd/b9aedeab4680324066d7a73f169182bdec0aab420b7f111808dbc4d4493d/medmlx_core-0.3.2.tar.gz", hash = "sha256:df809918a843eed915f4a505f1f779aa94e892f09439cff9d06ab49baee8a0b8", size = 104586, upload-time = "2026-11-23T11:34:04.636Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/60/8a/3a29849517e4077f5ceb477b414abb8c50a7f97463c6f65ec35daa000601/medmlx_core-0.3.2-py3-none-any.whl", hash = "sha256:dbc9b47baf25a3cbbffa06fd2efe114f1c7815a9e72fa95ae3f3ec0ac20ad976", size = 124029, upload-time = "2026-11-23T11:34:03.783Z" },
+    { name = "packaging" },
 ]
 
 [[package]]
@@ -543,7 +540,7 @@ reference = [
 requires-dist = [
     { name = "hypothesis", marker = "extra == 'dev'", specifier = ">=6.140,<7" },
     { name = "keras", marker = "extra == 'reference'", specifier = "==3.15.0" },
-    { name = "medmlx-core", specifier = ">=0.3.2,<0.4" },
+    { name = "medmlx-core", git = "https://github.com/MedMLX/medmlx.git?subdirectory=packages%2Fcore&rev=b74877ed8c49b0afba1fb8ff9886a1dd0138b2e3" },
     { name = "mlx", marker = "platform_machine == 'arm64' and sys_platform == 'darwin'", specifier = "==0.32.5" },
     { name = "numpy", specifier = ">=2.0,<3" },
     { name = "pillow", specifier = ">=13,<14" },

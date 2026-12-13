@@ -70,12 +70,10 @@ def main() -> None:
         "rgb": (29, 17),
         "gray": (37, 23),
         "rgba": (19, 13),
-        "gray16": (7, 11),
         "rgb_same": (224, 224),
         "rgb_downsample": (266, 238),
         "slice_gray": (37, 23),
         "slice_rgba": (13, 9),
-        "slice_gray16": (30, 40),
     }
     outputs = {"metadata": np.asarray(json.dumps(metadata)), "cases": np.asarray(list(shapes))}
     with (
@@ -85,9 +83,7 @@ def main() -> None:
         root = Path(temp)
         for case, size in shapes.items():
             gray = source.convert("L").resize(size, Image.Resampling.LANCZOS)
-            if "gray16" in case:
-                image = Image.fromarray(np.asarray(gray, dtype=np.uint16) * np.uint16(257))
-            elif "rgba" in case:
+            if "rgba" in case:
                 image = gray.convert("RGBA")
             elif "rgb" in case:
                 image = gray.convert("RGB")

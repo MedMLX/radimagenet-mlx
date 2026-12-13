@@ -12,6 +12,7 @@ import pytest
 from _reference_checkpoint import load_reference, write_native_checkpoint
 from medmlx_core.errors import InvalidInputError
 from medmlx_core.outputs import validate_outputs
+from medmlx_core.testing import assert_provider_outputs
 
 from radimagenet_mlx import medmlx
 from radimagenet_mlx._typing import FloatArray, ModelConfig, WeightSpec
@@ -54,7 +55,10 @@ def test_resnet50_runner_matches_keras(
     )
     expected = load_reference(FIXTURES / f"{fixture}.npz")
     outputs = result["outputs"]
-    paths, artifacts = validate_outputs(result)
+    roles = {"features", "metadata"}
+    if output_selection == "all":
+        roles.add("spatial_features")
+    paths, artifacts = assert_provider_outputs(result, roles=roles)
     assert set(artifacts) == set(paths) == set(outputs)
     assert artifacts["metadata"]["kind"] == "report"
     assert {artifacts[role]["kind"] for role in outputs if role != "metadata"} == {

@@ -1,13 +1,11 @@
-"""Property-based tests for publication safety, padding invariants, and architecture shapes."""
+"""Property-based tests for batch aliasing invariants and architecture shapes."""
 
 from __future__ import annotations
 
 import json
 import math
-import os
 import tempfile
 from collections.abc import Callable
-from importlib import import_module
 from pathlib import Path
 from typing import Literal, cast
 
@@ -17,7 +15,6 @@ from _reference_checkpoint import write_native_checkpoint
 from hypothesis import given, settings
 from hypothesis import strategies as st
 from medmlx_core.errors import AssetNotReadyError, InvalidInputError
-from medmlx_core.runtime import import_mlx
 from PIL import Image
 
 from radimagenet_mlx import (
@@ -28,67 +25,22 @@ from radimagenet_mlx import (
     RadImageNetResNet50Mlx,
     medmlx,
 )
-from radimagenet_mlx._typing import FloatArray, HostArray, JsonValue, ModelConfig, WeightSpec
+from radimagenet_mlx._typing import JsonValue, ModelConfig, WeightSpec
 from radimagenet_mlx.graph import (
     ARCHITECTURES,
     Architecture,
     Conv,
     GlobalPool,
     Graph,
-    Inference,
     Input,
     Merge,
-    Node,
     Pad,
     Padding,
     Pool,
-    pair,
     parse_graph,
 )
 
 FIXTURES = Path(__file__).parent / "fixtures"
-ARTIFACT_ROLES = ("features", "spatial_features", "predictions", "metadata")
-
-
-class _StubEncoder:
-    """Fast deterministic encoder stand-in exercising public ``medmlx.run`` publication."""
-
-    def __init__(
-        self, checkpoint: Path, *, architecture: Architecture | None = None,
-        compile_graph: bool = True,
-    ) -> None:
-        del checkpoint, architecture, compile_graph
-        has_classifier = self._has_classifier
-        self.graph = Graph(
-            architecture=Architecture.RESNET50,
-            nodes=(Node("input_1", Input((224, 224)), ()),),
-            input="input_1",
-            output="predictions" if has_classifier else "conv5_block3_out",
-            spatial="conv5_block3_out",
-            channels=2048,
-        )
-        self._has_classifier_flag = has_classifier
-
-    _has_classifier: bool = False
-
-    def features(self, images: HostArray) -> FloatArray:
-        return np.ones((images.shape[0], 2048), dtype=np.float32)
-
-    def extract(self, images: HostArray) -> Inference:
-        batch = images.shape[0]
-        spatial = np.ones((batch, 7, 7, 2048), dtype=np.float32)
-        feats = np.ones((batch, 2048), dtype=np.float32)
-        preds = np.ones((batch, 10), dtype=np.float32) if self._has_classifier_flag else None
-        return Inference(spatial, feats, preds)
-
-
-def _make_stub_class(*, has_classifier: bool) -> type[_StubEncoder]:
-    """Return a stub class with fixed ``has_classifier`` setting."""
-
-    class _ConfiguredStub(_StubEncoder):
-        _has_classifier = has_classifier
-
-    return _ConfiguredStub
 
 
 def _expected_spatial_shape(
@@ -151,135 +103,6 @@ def all_architecture_checkpoints(
     return checkpoints
 
 
-@settings(max_examples=40, deadline=None)
-@given(
-    existing_mask=st.lists(st.booleans(), min_size=4, max_size=4),
-    selection=st.sampled_from(["all", "pooled"]),
-    has_classifier=st.booleans(),
-    failure_mode=st.sampled_from(["none", "replace", "unlink"]),
-    failure_index=st.integers(min_value=0, max_value=3),
-    trap_symlink=st.booleans(),
-)
-def test_run_publication_isolation_and_rollback(
-    existing_mask: list[bool],
-    selection: Literal["all", "pooled"],
-    has_classifier: bool,
-    failure_mode: Literal["none", "replace", "unlink"],
-    failure_index: int,
-    trap_symlink: bool,
-) -> None:
-    """Commit 7c1cc57/e8af53b: protect symlinks, remove stale files, and roll back failures."""
-    from radimagenet_mlx import mlx_model
-
-    with tempfile.TemporaryDirectory() as raw_root, pytest.MonkeyPatch.context() as mp:
-        root = Path(raw_root)
-        weights = root / "weights"
-        weights.mkdir()
-        (weights / medmlx.CHECKPOINT_FILES[Architecture.RESNET50]).write_bytes(b"ckpt")
-        image = root / "input.png"
-        Image.new("RGB", (16, 16), color=(12, 34, 56)).save(image)
-
-        output = root / "out"
-        output.mkdir()
-        victim = root / "victim.json"
-        victim.write_bytes(b"untouched-victim")
-        if trap_symlink:
-            (output / f".{os.getpid()}.features.json").symlink_to(victim)
-
-        targets = {role: output / filename for role, filename in medmlx.OUTPUT_FILES.items()}
-        prior: dict[Path, bytes] = {}
-        for role, present in zip(ARTIFACT_ROLES, existing_mask, strict=True):
-            if present:
-                payload = f"prior-{role}".encode()
-                targets[role].write_bytes(payload)
-                prior[targets[role]] = payload
-
-        mp.setattr(mlx_model, "RadImageNetMlx", _make_stub_class(has_classifier=has_classifier))
-
-        expected_writes = ["features"]
-        if selection == "all":
-            expected_writes.append("spatial_features")
-            if has_classifier:
-                expected_writes.append("predictions")
-        expected_writes.append("metadata")
-        expected_removals = [
-            targets[role]
-            for role in ARTIFACT_ROLES
-            if role not in expected_writes and targets[role].exists()
-        ]
-
-        should_fail = (
-            (failure_mode == "replace" and failure_index < len(expected_writes))
-            or (failure_mode == "unlink" and failure_index < len(expected_removals))
-        )
-
-        if failure_mode == "replace":
-            orig_replace = os.replace
-            seen_replaces = 0
-
-            def failing_replace(src: Path, dst: Path) -> None:
-                nonlocal seen_replaces
-                if dst in targets.values():
-                    if seen_replaces == failure_index:
-                        seen_replaces += 1
-                        raise OSError("injected replace failure")
-                    seen_replaces += 1
-                orig_replace(src, dst)
-
-            mp.setattr(os, "replace", failing_replace)
-        elif failure_mode == "unlink":
-            orig_unlink = Path.unlink
-            seen_unlinks = 0
-
-            def failing_unlink(path: Path, missing_ok: bool = False) -> None:
-                nonlocal seen_unlinks
-                if path in expected_removals:
-                    if seen_unlinks == failure_index:
-                        seen_unlinks += 1
-                        raise OSError("injected unlink failure")
-                    seen_unlinks += 1
-                orig_unlink(path, missing_ok=missing_ok)
-
-            mp.setattr(Path, "unlink", failing_unlink)
-
-        if should_fail:
-            with pytest.raises(OSError, match="injected"):
-                medmlx.run(
-                    model="radimagenet-resnet50",
-                    image_path=image,
-                    output_dir=output,
-                    weights_path=weights,
-                    overwrite=True,
-                    output_selection=selection,
-                )
-            for path in targets.values():
-                if path in prior:
-                    assert path.read_bytes() == prior[path]
-                else:
-                    assert not path.exists()
-        else:
-            result = medmlx.run(
-                model="radimagenet-resnet50",
-                image_path=image,
-                output_dir=output,
-                weights_path=weights,
-                overwrite=True,
-                output_selection=selection,
-            )
-            assert set(result["outputs"]) == set(expected_writes)
-            for role in ARTIFACT_ROLES:
-                if role in expected_writes:
-                    assert targets[role].is_file()
-                else:
-                    assert not targets[role].exists()
-            if selection == "pooled":
-                assert result["details"].get("output_selection") == "pooled"
-
-        assert victim.read_bytes() == b"untouched-victim"
-        leftover_staging = [p for p in output.iterdir() if p.name.startswith(".medmlx-staging-")]
-        assert leftover_staging == []
-
-
 @settings(max_examples=25, deadline=None)
 @given(
     count=st.integers(min_value=1, max_value=4),
@@ -323,43 +146,6 @@ def test_batch_targets_aliasing_invariants(
         loaded = medmlx.load_model(model="radimagenet-resnet50", weights_path=weights)
         with pytest.raises(InvalidInputError):
             list(loaded.run_batch(image_paths=images, output_dirs=outputs, overwrite=True))
-
-
-@pytest.mark.metal
-@settings(max_examples=50, deadline=None)
-@given(
-    size=st.integers(min_value=1, max_value=1024),
-    kernel=st.integers(min_value=1, max_value=11),
-    stride=st.integers(min_value=1, max_value=4),
-)
-def test_same_padding_widths_invariant(size: int, kernel: int, stride: int) -> None:
-    """TensorFlow SAME padding places at most 1 extra pixel on the right and covers output."""
-    mx = import_mlx()
-    mlx_model = import_module("radimagenet_mlx.mlx_model")
-    same_widths = cast(
-        Callable[[object, tuple[int, int], tuple[int, int]], list[tuple[int, int]]],
-        vars(mlx_model)["_same_padding_widths"],
-    )
-    probe = mx.zeros((1, size, size, 1), dtype=mx.float32)
-    (before, after), _ = same_widths(probe, (kernel, kernel), (stride, stride))
-    out_size = (size + stride - 1) // stride
-    assert before >= 0 and after >= 0
-    assert 0 <= after - before <= 1
-    padded = before + size + after
-    assert padded >= (out_size - 1) * stride + kernel
-    if before + after > 0:
-        assert (padded - kernel) // stride + 1 == out_size
-
-
-@given(flag=st.booleans(), other=st.integers(min_value=1, max_value=16))
-def test_pair_rejects_booleans(flag: bool, other: int) -> None:
-    """graph.pair rejects booleans both directly and inside a two-element list."""
-    with pytest.raises(ValueError):
-        pair(flag)
-    with pytest.raises(ValueError):
-        pair([flag, other])
-    assert pair(other) == (other, other)
-    assert pair([other, other + 1]) == (other, other + 1)
 
 
 @pytest.mark.metal

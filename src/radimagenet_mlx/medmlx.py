@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Literal, Self, cast
 
 import numpy as np
+from medmlx_core.declarations import ModelDeclaration
 from medmlx_core.errors import AssetNotReadyError, InvalidInputError
 from medmlx_core.files import PathLike, input_file, output_targets, publish
 from medmlx_core.outputs import Artifact, artifact
@@ -36,10 +37,10 @@ if TYPE_CHECKING:
     from radimagenet_mlx.mlx_model import Inference, RadImageNetMlx
 
 
-def _declaration(model_id: str, label: str, peak_memory_gb: float) -> dict[str, str | float]:
+def _declaration(model_id: str, label: str, peak_memory_gb: float) -> ModelDeclaration:
     """Build the MedMLX registration for one backbone; all share ``run``.
 
-    ``peak_memory_gb`` is the measured MLX peak for a 1929x2207 chest radiograph.
+    ``peak_memory_gb`` is the declared peak for a 1929x2207 chest radiograph.
     MedMLX reports it next to available memory but never refuses a run on it.
     """
     return {

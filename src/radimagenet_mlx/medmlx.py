@@ -60,10 +60,14 @@ def _declaration(model_id: str, label: str, peak_memory_gb: float) -> ModelDecla
     }
 
 
-RESNET50 = _declaration("radimagenet-resnet50", "RadImageNet ResNet50", 0.19)
-DENSENET121 = _declaration("radimagenet-densenet121", "RadImageNet DenseNet121", 0.11)
-INCEPTIONV3 = _declaration("radimagenet-inceptionv3", "RadImageNet InceptionV3", 0.18)
-INCEPTIONRESNETV2 = _declaration(
+RESNET50: ModelDeclaration = _declaration("radimagenet-resnet50", "RadImageNet ResNet50", 0.19)
+DENSENET121: ModelDeclaration = _declaration(
+    "radimagenet-densenet121", "RadImageNet DenseNet121", 0.11,
+)
+INCEPTIONV3: ModelDeclaration = _declaration(
+    "radimagenet-inceptionv3", "RadImageNet InceptionV3", 0.18,
+)
+INCEPTIONRESNETV2: ModelDeclaration = _declaration(
     "radimagenet-inceptionresnetv2", "RadImageNet InceptionResNetV2", 0.44,
 )
 

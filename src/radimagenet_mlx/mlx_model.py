@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, ClassVar, Literal, Protocol, cast
 import numpy as np
 from medmlx_core.errors import AssetNotReadyError
 from medmlx_core.runtime import import_mlx
-from medmlx_core.typing import ArrayLayer, MlxRuntime
+from medmlx_core.typing import ArrayLayer
 
 from radimagenet_mlx._typing import FloatArray, HostArray
 from radimagenet_mlx.checkpoint import load_native_checkpoint
@@ -39,7 +39,7 @@ from radimagenet_mlx.graph import (
 if TYPE_CHECKING:
     from mlx.core import array
 
-mx = cast(MlxRuntime, import_mlx())
+mx = import_mlx()
 OUTPUT_LAYER = ARCHITECTURES[Architecture.RESNET50].spatial
 
 

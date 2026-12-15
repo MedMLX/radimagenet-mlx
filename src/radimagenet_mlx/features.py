@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING
 
 import numpy as np
 from medmlx_core.runtime import import_mlx
@@ -41,7 +41,7 @@ def global_average_pool(spatial_features: RealArray) -> FloatArray:
         raise ValueError(
             f"RadImageNet pooling expects nonempty BxHxWxC, got {spatial_features.shape}"
         )
-    mx = cast(MlxRuntime, import_mlx())
+    mx = import_mlx()
     value = native_average_pool(
         mx.array(np.asarray(spatial_features, dtype=np.float32)), mx
     )

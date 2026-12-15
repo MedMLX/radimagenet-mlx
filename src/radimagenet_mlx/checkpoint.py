@@ -10,7 +10,6 @@ from typing import TYPE_CHECKING, cast
 import numpy as np
 from medmlx_core.errors import AssetNotReadyError
 from medmlx_core.runtime import import_mlx
-from medmlx_core.typing import MlxRuntime
 
 from radimagenet_mlx._typing import FloatArray, JsonValue
 from radimagenet_mlx.graph import (
@@ -128,7 +127,7 @@ def _shapes(graph: Graph) -> dict[str, dict[str, tuple[int, ...]]]:
 
 def _load_native_safetensors(path: Path) -> NativeCheckpoint:
     """Load declarative graph metadata and finite FP32 tensors in MLX layout."""
-    mx = cast(MlxRuntime, import_mlx())
+    mx = import_mlx()
     try:
         tensors, metadata = mx.load(str(path), format="safetensors", return_metadata=True)
         raw = metadata.get("model_config")

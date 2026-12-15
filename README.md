@@ -135,7 +135,7 @@ from radimagenet_mlx import run
 
 weights = hf_hub_download(
     "MedMLX/radimagenet-mlx", "RadImageNet-ResNet50_notop.safetensors",
-    revision="fd1c2663266360c899211c9a23ffc24f805d282a",
+    revision="7e0beddaf850a22e11e2fc0c34cb32d0c58632be",
 )
 result = run(
     model="radimagenet-resnet50",

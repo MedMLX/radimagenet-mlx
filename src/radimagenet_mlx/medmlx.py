@@ -20,6 +20,7 @@ from threading import Lock
 from typing import TYPE_CHECKING, Literal, Self, cast
 
 import numpy as np
+from medmlx_core.declarations import ModelDeclaration
 from medmlx_core.errors import AssetNotReadyError, InvalidInputError
 from medmlx_core.files import PathLike, input_file, output_targets, publish
 from medmlx_core.outputs import Artifact, artifact
@@ -40,7 +41,7 @@ if TYPE_CHECKING:
     from radimagenet_mlx.mlx_model import Inference, RadImageNetMlx
 
 
-def _declaration(model_id: str, label: str, peak_memory_gb: float) -> dict[str, object]:
+def _declaration(model_id: str, label: str, peak_memory_gb: float) -> ModelDeclaration:
     """Build the MedMLX registration for one backbone; all share ``run``.
 
     ``peak_memory_gb`` is the measured MLX peak for a 1929x2207 chest radiograph.
@@ -59,11 +60,11 @@ def _declaration(model_id: str, label: str, peak_memory_gb: float) -> dict[str, 
     }
 
 
-RESNET50 = _declaration("radimagenet-resnet50", "RadImageNet ResNet50", 0.2)
-DENSENET121 = _declaration("radimagenet-densenet121", "RadImageNet DenseNet121", 0.2)
-INCEPTIONV3 = _declaration("radimagenet-inceptionv3", "RadImageNet InceptionV3", 0.2)
+RESNET50 = _declaration("radimagenet-resnet50", "RadImageNet ResNet50", 0.19)
+DENSENET121 = _declaration("radimagenet-densenet121", "RadImageNet DenseNet121", 0.11)
+INCEPTIONV3 = _declaration("radimagenet-inceptionv3", "RadImageNet InceptionV3", 0.18)
 INCEPTIONRESNETV2 = _declaration(
-    "radimagenet-inceptionresnetv2", "RadImageNet InceptionResNetV2", 0.5,
+    "radimagenet-inceptionresnetv2", "RadImageNet InceptionResNetV2", 0.44,
 )
 
 type ModelId = Literal[

@@ -15,31 +15,6 @@ type JsonValue = bool | int | float | str | list[JsonValue] | dict[str, JsonValu
 type JsonObject = dict[str, JsonValue]
 
 
-class LayerConfig(TypedDict):
-    epsilon: NotRequired[float]
-
-
-class Layer(TypedDict):
-    class_name: str
-    name: str
-    config: LayerConfig
-
-
-class NetworkConfig(TypedDict):
-    layers: list[Layer]
-    output_layers: list[str | list[str | int]]
-
-
-class ModelConfig(TypedDict):
-    config: NetworkConfig
-
-
-class WeightSpec(TypedDict):
-    layer: str
-    key: str
-    shape: list[int]
-
-
 class FeatureMetadata(TypedDict):
     """Metadata written to ``features.json`` and returned as ``details`` (schema 3).
 

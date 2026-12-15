@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, ClassVar, Literal, Protocol, cast
 import numpy as np
 from medmlx_core.errors import AssetNotReadyError
 from medmlx_core.runtime import import_mlx
-from medmlx_core.typing import ArrayLayer
+from medmlx_core.typing import ArrayLayer, MlxRuntime
 
 from radimagenet_mlx._typing import FloatArray, HostArray
 from radimagenet_mlx.checkpoint import load_native_checkpoint
@@ -29,7 +29,6 @@ from radimagenet_mlx.graph import (
     Inference,
     Input,
     Merge,
-    Operation,
     Pad,
     Padding,
     Pool,
@@ -39,7 +38,6 @@ from radimagenet_mlx.graph import (
 if TYPE_CHECKING:
     from mlx.core import array
 
-mx = import_mlx()
 OUTPUT_LAYER = ARCHITECTURES[Architecture.RESNET50].spatial
 
 
@@ -58,17 +56,19 @@ class PoolRuntime(Protocol):
         ...
 
 
-nn = cast(PoolRuntime, import_module("mlx.nn"))
+@cache
+def _nn() -> PoolRuntime:
+    return cast(PoolRuntime, import_module("mlx.nn"))
 
 
-def _activation(value: array, kind: Activation) -> array:
+def _activation(value: array, kind: Activation, mx: MlxRuntime) -> array:
     """Apply the requested output activation to an MLX tensor."""
     if kind == Activation.RELU:
         return mx.maximum(value, 0)
     if kind == Activation.SOFTMAX:
         return mx.softmax(value, axis=-1)
     if kind == Activation.SIGMOID:
-        return 1 / (1 + mx.exp(-value))
+        return mx.sigmoid(value)
     return value
 
 
@@ -84,7 +84,7 @@ def _same_padding_widths(
 
 
 def _same_padding(
-    value: array, kernel: tuple[int, int], stride: tuple[int, int], fill: float = 0
+    value: array, kernel: tuple[int, int], stride: tuple[int, int], mx: MlxRuntime, fill: float = 0
 ) -> array:
     """Pad an NHWC tensor using TensorFlow SAME spatial widths."""
     widths = _same_padding_widths(value, kernel, stride)
@@ -94,44 +94,80 @@ def _same_padding(
 @cache
 def _pool_layer(average: bool, kernel: tuple[int, int], stride: tuple[int, int]) -> ArrayLayer:
     """Return a cached MLX pooling layer for one static kernel and stride."""
+    nn = _nn()
     return nn.AvgPool2d(kernel, stride) if average else nn.MaxPool2d(kernel, stride)
 
 
-def _pool(value: array, op: Pool, pool: ArrayLayer) -> array:
+def _pool(value: array, op: Pool, pool: ArrayLayer, mx: MlxRuntime) -> array:
     """Apply VALID or TensorFlow-compatible SAME spatial pooling."""
     if op.padding == Padding.VALID:
         return pool(value)
     # TensorFlow excludes padded positions from AvgPool's divisor. MLX's
     # AvgPool includes zeros, so pool a validity mask with the same geometry.
     if not op.average:
-        return pool(_same_padding(value, op.kernel, op.stride, -float("inf")))
+        return pool(_same_padding(value, op.kernel, op.stride, mx, -float("inf")))
     valid = mx.ones((1, *value.shape[1:3], 1), dtype=value.dtype)
-    numerator = pool(_same_padding(value, op.kernel, op.stride))
-    denominator = pool(_same_padding(valid, op.kernel, op.stride))
+    numerator = pool(_same_padding(value, op.kernel, op.stride, mx))
+    denominator = pool(_same_padding(valid, op.kernel, op.stride, mx))
     return numerator / denominator
 
 
 @dataclass(frozen=True, slots=True)
-class _Step:
-    """Pre-resolved static DAG step with integer value slots and bound parameters."""
-
-    op: Operation
+class _ConvStep:
+    op: Conv
     in_slots: tuple[int, ...]
     out_slot: int
     release_slots: tuple[int, ...]
-    kernel: array | None = None
-    bias: array | None = None
-    mean: array | None = None
-    scale: array | None = None
-    beta: array | None = None
-    pool: ArrayLayer | None = None
+    kernel: array
+    bias: array | None
 
 
-def _apply_step(step: _Step, inputs: list[array]) -> array:
+@dataclass(frozen=True, slots=True)
+class _BatchNormStep:
+    op: BatchNorm
+    in_slots: tuple[int, ...]
+    out_slot: int
+    release_slots: tuple[int, ...]
+    mean: array
+    scale: array
+    beta: array | None
+
+
+@dataclass(frozen=True, slots=True)
+class _PoolStep:
+    op: Pool
+    in_slots: tuple[int, ...]
+    out_slot: int
+    release_slots: tuple[int, ...]
+    pool: ArrayLayer
+
+
+@dataclass(frozen=True, slots=True)
+class _DenseStep:
+    op: Dense
+    in_slots: tuple[int, ...]
+    out_slot: int
+    release_slots: tuple[int, ...]
+    kernel: array
+    bias: array | None
+
+
+@dataclass(frozen=True, slots=True)
+class _SimpleStep:
+    op: Activation | Pad | Merge | ResidualScale | GlobalPool | Dropout
+    in_slots: tuple[int, ...]
+    out_slot: int
+    release_slots: tuple[int, ...]
+
+
+type _Step = _ConvStep | _BatchNormStep | _PoolStep | _DenseStep | _SimpleStep
+
+
+def _apply_step(step: _Step, inputs: list[array], mx: MlxRuntime) -> array:
     """Evaluate one pre-resolved DAG step from its incoming MLX tensors."""
-    op, value = step.op, inputs[0]
-    if isinstance(op, Conv):
-        assert step.kernel is not None
+    value = inputs[0]
+    if isinstance(step, _ConvStep):
+        op = step.op
         padding = (0, 0)
         if op.padding == Padding.SAME:
             widths = _same_padding_widths(value, op.kernel, op.stride)
@@ -144,16 +180,20 @@ def _apply_step(step: _Step, inputs: list[array]) -> array:
         value = mx.conv2d(value, step.kernel, stride=op.stride, padding=padding)
         if step.bias is not None:
             value = value + step.bias
-        return _activation(value, op.activation)
-    if isinstance(op, BatchNorm):
-        assert step.mean is not None and step.scale is not None
+        return _activation(value, op.activation, mx)
+    if isinstance(step, _BatchNormStep):
         result = (value - step.mean) * step.scale
         return result + step.beta if step.beta is not None else result
+    if isinstance(step, _PoolStep):
+        return _pool(value, step.op, step.pool, mx)
+    if isinstance(step, _DenseStep):
+        value = value @ step.kernel
+        if step.bias is not None:
+            value = value + step.bias
+        return _activation(value, step.op.activation, mx)
+    op = step.op
     if isinstance(op, Activation):
-        return _activation(value, op)
-    if isinstance(op, Pool):
-        assert step.pool is not None
-        return _pool(value, op, step.pool)
+        return _activation(value, op, mx)
     if isinstance(op, Pad):
         return mx.pad(value, [(0, 0), *op.widths, (0, 0)])
     if isinstance(op, Merge):
@@ -163,15 +203,7 @@ def _apply_step(step: _Step, inputs: list[array]) -> array:
     if isinstance(op, GlobalPool):
         reduction = mx.mean if op.average else mx.max
         return reduction(value, axis=(1, 2), keepdims=op.keepdims)
-    if isinstance(op, Dense):
-        assert step.kernel is not None
-        value = value @ step.kernel
-        if step.bias is not None:
-            value = value + step.bias
-        return _activation(value, op.activation)
-    if isinstance(op, Dropout):
-        return value
-    raise ValueError(f"Unexpected graph operation: {op}")
+    return value
 
 
 class RadImageNetMlx:
@@ -191,9 +223,11 @@ class RadImageNetMlx:
 
     def __init__(
         self, checkpoint: Path, *, architecture: Architecture | None = None,
-        compile_graph: bool = True, fold_batch_norm: bool = False,
+        compile_graph: bool = True,
     ) -> None:
         """Load a supported graph and prepare its MLX weights and normalization scales."""
+        mx = import_mlx()
+        self._mx = mx
         saved = load_native_checkpoint(checkpoint)
         if architecture is not None and saved.graph.architecture != architecture:
             raise AssetNotReadyError(f"Expected {architecture}, got {saved.graph.architecture}")
@@ -214,36 +248,8 @@ class RadImageNetMlx:
                 if node.operation.scale:
                     scale = scale * self.weights[f"{node.name}/gamma"]
                 self._batch_norm_scales[node.name] = scale
-        self._folded_norms = self._fold_batch_norm() if fold_batch_norm else set[str]()
         self._executors: dict[_Output, Callable[[array], tuple[array, ...]]] = {}
         mx.eval(*self.weights.values(), *self._batch_norm_scales.values())
-
-    def _fold_batch_norm(self) -> set[str]:
-        """Absorb single-consumer linear convolution normalization into OHWI weights."""
-        nodes = {node.name: node for node in self.graph.nodes}
-        folded: set[str] = set()
-        for node in self.graph.nodes:
-            norm = node.operation
-            if not isinstance(norm, BatchNorm):
-                continue
-            source = nodes[node.inputs[0].source]
-            conv, name = source.operation, source.name
-            if (
-                not isinstance(conv, Conv) or conv.activation != Activation.LINEAR
-                or self._consumers[name] != 1 or name in (self.graph.spatial, self.graph.output)
-            ):
-                continue
-            scale = self._batch_norm_scales[node.name]
-            mean = self.weights[f"{node.name}/moving_mean"]
-            bias = self.weights[f"{name}/bias"] - mean if conv.bias else -mean
-            bias = bias * scale
-            if norm.center:
-                bias = bias + self.weights[f"{node.name}/beta"]
-            kernel = self.weights[f"{name}/kernel"]
-            self.weights[f"{name}/kernel"] = kernel * scale[:, None, None, None]
-            self.weights[f"{name}/bias"] = bias
-            folded.add(node.name)
-        return folded
 
     @property
     def has_classifier(self) -> bool:
@@ -252,7 +258,7 @@ class RadImageNetMlx:
 
     def _build_plan(
         self, target: str, *, keep_spatial: bool,
-    ) -> tuple[tuple[_Step, ...], int, int, int]:
+    ) -> tuple[tuple[_Step, ...], int, int]:
         """Compile a static slot-indexed DAG prefix up to ``target``."""
         slots: dict[str, int] = {self.graph.input: 0}
         consumers = self._consumers.copy()
@@ -260,7 +266,7 @@ class RadImageNetMlx:
         spatial_slot: int | None = None
         for node in self.graph.nodes[1:]:
             name = node.name
-            op = Activation.LINEAR if name in self._folded_norms else node.operation
+            op = node.operation
             in_slots = tuple(slots[edge.source] for edge in node.inputs)
             out_slot = len(slots)
             slots[name] = out_slot
@@ -273,38 +279,57 @@ class RadImageNetMlx:
                 retain = keep_spatial and source_slot == spatial_slot
                 if consumers[edge.source] == 0 and not retain:
                     release.append(source_slot)
-            kernel = bias = mean = scale = beta = None
-            pool: ArrayLayer | None = None
+            release_slots = tuple(release)
             if isinstance(op, Conv):
-                kernel = self.weights[f"{name}/kernel"]
-                bias = self.weights.get(f"{name}/bias")
-            elif isinstance(op, BatchNorm):
-                mean = self.weights[f"{name}/moving_mean"]
-                scale = self._batch_norm_scales[name]
-                beta = self.weights[f"{name}/beta"] if op.center else None
-            elif isinstance(op, Pool):
-                pool = _pool_layer(op.average, op.kernel, op.stride)
-            elif isinstance(op, Dense):
-                kernel = self.weights[f"{name}/kernel"]
-                bias = self.weights[f"{name}/bias"] if op.bias else None
-            steps.append(
-                _Step(
+                step: _Step = _ConvStep(
                     op=op,
                     in_slots=in_slots,
                     out_slot=out_slot,
-                    release_slots=tuple(release),
-                    kernel=kernel,
-                    bias=bias,
-                    mean=mean,
-                    scale=scale,
-                    beta=beta,
-                    pool=pool,
+                    release_slots=release_slots,
+                    kernel=self.weights[f"{name}/kernel"],
+                    bias=self.weights.get(f"{name}/bias"),
                 )
-            )
+            elif isinstance(op, BatchNorm):
+                step = _BatchNormStep(
+                    op=op,
+                    in_slots=in_slots,
+                    out_slot=out_slot,
+                    release_slots=release_slots,
+                    mean=self.weights[f"{name}/moving_mean"],
+                    scale=self._batch_norm_scales[name],
+                    beta=self.weights[f"{name}/beta"] if op.center else None,
+                )
+            elif isinstance(op, Pool):
+                step = _PoolStep(
+                    op=op,
+                    in_slots=in_slots,
+                    out_slot=out_slot,
+                    release_slots=release_slots,
+                    pool=_pool_layer(op.average, op.kernel, op.stride),
+                )
+            elif isinstance(op, Dense):
+                step = _DenseStep(
+                    op=op,
+                    in_slots=in_slots,
+                    out_slot=out_slot,
+                    release_slots=release_slots,
+                    kernel=self.weights[f"{name}/kernel"],
+                    bias=self.weights[f"{name}/bias"] if op.bias else None,
+                )
+            elif isinstance(op, Activation | Pad | Merge | ResidualScale | GlobalPool | Dropout):
+                step = _SimpleStep(
+                    op=op,
+                    in_slots=in_slots,
+                    out_slot=out_slot,
+                    release_slots=release_slots,
+                )
+            else:
+                raise ValueError(f"Unexpected graph operation: {op}")
+            steps.append(step)
             if name == target:
                 if spatial_slot is None:
                     raise ValueError("Saved output precedes its backbone features")
-                return tuple(steps), len(slots), out_slot, spatial_slot
+                return tuple(steps), out_slot, spatial_slot
         raise ValueError(f"Missing output tensor: {target}")
 
     def _executor_for(self, selection: _Output) -> Callable[[array], tuple[array, ...]]:
@@ -312,31 +337,25 @@ class RadImageNetMlx:
         compiled = self._executors.get(selection)
         if compiled is not None:
             return compiled
+        mx = self._mx
         classifier = selection in ("predictions", "all") and self.has_classifier
         target = self.graph.output if classifier else self.graph.spatial
-        plan, slot_count, target_slot, spatial_slot = self._build_plan(
+        plan, target_slot, spatial_slot = self._build_plan(
             target, keep_spatial=selection == "all",
         )
 
         def execute(x: array) -> tuple[array, ...]:
-            values: list[array | None] = [None] * slot_count
-            values[0] = x
+            values: dict[int, array] = {0: x}
             for step in plan:
-                inputs: list[array] = []
-                for slot in step.in_slots:
-                    item = values[slot]
-                    assert item is not None
-                    inputs.append(item)
-                values[step.out_slot] = _apply_step(step, inputs)
+                inputs = [values[slot] for slot in step.in_slots]
+                values[step.out_slot] = _apply_step(step, inputs, mx)
                 for dead in step.release_slots:
-                    values[dead] = None
+                    del values[dead]
             output = values[target_slot]
-            assert output is not None
             if selection == "pooled":
                 return (native_average_pool(output, mx),)
             if selection == "all":
                 spatial = values[spatial_slot]
-                assert spatial is not None
                 features = (spatial, native_average_pool(spatial, mx))
                 return (*features, output) if classifier else features
             return (output,)
@@ -347,6 +366,7 @@ class RadImageNetMlx:
 
     def _forward(self, images: HostArray | array, selection: _Output) -> tuple[array, ...]:
         """Validate the prepared image batch and run the requested graph outputs."""
+        mx = self._mx
         if images.ndim != 4 or images.shape[-1] != 3 or min(images.shape) <= 0:
             raise ValueError(f"RadImageNet MLX expects BxHxWx3, got {images.shape}")
         spec = self.graph.nodes[0].operation
@@ -373,7 +393,7 @@ class RadImageNetMlx:
         ``C`` is 1024, 1536 or 2048 depending on the architecture.
         """
         output = self._forward(images, "spatial")[0]
-        mx.eval(output)
+        self._mx.eval(output)
         return np.asarray(output, dtype=np.float32).copy()
 
     def extract(self, images: HostArray) -> Inference:
@@ -383,7 +403,7 @@ class RadImageNetMlx:
         classifier output ``(B, classes)`` when the checkpoint has one (else ``None``).
         """
         spatial, pooled, *classifier = self._forward(images, "all")
-        mx.eval(spatial, pooled, *classifier)
+        self._mx.eval(spatial, pooled, *classifier)
         predictions = np.asarray(classifier[0], dtype=np.float32).copy() if classifier else None
         return Inference(
             np.asarray(spatial, dtype=np.float32).copy(),
@@ -398,7 +418,7 @@ class RadImageNetMlx:
     def features(self, images: HostArray) -> FloatArray:
         """Return global-average-pooled backbone features, float32 ``(B, C)``."""
         value = self._forward(images, "pooled")[0]
-        mx.eval(value)
+        self._mx.eval(value)
         return np.asarray(value, dtype=np.float32).copy()
 
     def predict(self, images: HostArray) -> FloatArray:
@@ -410,7 +430,7 @@ class RadImageNetMlx:
         if not self.has_classifier:
             raise AssetNotReadyError("This no-top checkpoint has no supplied trained classifier")
         output = self._forward(images, "predictions")[0]
-        mx.eval(output)
+        self._mx.eval(output)
         return np.asarray(output, dtype=np.float32).copy()
 
     def __call__(self, images: HostArray) -> FloatArray:

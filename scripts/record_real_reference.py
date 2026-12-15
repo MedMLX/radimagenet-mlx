@@ -4,24 +4,94 @@ from __future__ import annotations
 
 import argparse
 import gc
+import importlib
 import json
 import tempfile
+from collections.abc import Callable, Iterator, Mapping
 from pathlib import Path
+from typing import Protocol, cast
 
-import keras
 import numpy as np
-import tensorflow as tf
-from keras.src.applications.inception_resnet_v2 import CustomScaleLayer
+import numpy.typing as npt
+from _reference_checkpoint import ModelConfig, WeightSpec
 from PIL import Image
 
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURES = ROOT / "tests/fixtures"
 
 
-def seed_parameters(model, specs, seed, normalization_seed=None):
+class _ArchiveWriter(Protocol):
+    def __call__(self, file: Path, **arrays: object) -> None: ...
+
+
+class _KerasLayer(Protocol):
+    def set_weights(self, weights: list[npt.NDArray[np.float32]]) -> None: ...
+
+
+class _KerasTensor(Protocol):
+    def numpy(self) -> npt.NDArray[np.float32]: ...
+
+
+class _KerasModel(Protocol):
+    def get_layer(self, name: str) -> _KerasLayer: ...
+    def __call__(
+        self, inputs: npt.NDArray[np.float32], *, training: bool = False
+    ) -> _KerasTensor: ...
+
+
+class _KerasModelClass(Protocol):
+    def from_config(
+        self, config: object, custom_objects: Mapping[str, object] | None = None
+    ) -> _KerasModel: ...
+
+
+class _KerasBackend(Protocol):
+    def clear_session(self) -> None: ...
+
+
+class _KerasModule(Protocol):
+    __version__: str
+    Model: _KerasModelClass
+    backend: _KerasBackend
+    applications: object
+
+
+class _TensorFlowThreading(Protocol):
+    def set_intra_op_parallelism_threads(self, num_threads: int) -> None: ...
+    def set_inter_op_parallelism_threads(self, num_threads: int) -> None: ...
+
+
+class _TensorFlowConfig(Protocol):
+    threading: _TensorFlowThreading
+
+
+class _ImageDataGenerator(Protocol):
+    def flow_from_directory(
+        self,
+        directory: str,
+        *,
+        target_size: tuple[int, int],
+        batch_size: int,
+        class_mode: str | None,
+        shuffle: bool,
+        interpolation: str,
+    ) -> Iterator[npt.NDArray[np.float32]]: ...
+
+
+class _TensorFlowModule(Protocol):
+    __version__: str
+    config: _TensorFlowConfig
+
+
+def seed_parameters(
+    model: _KerasModel,
+    specs: list[WeightSpec],
+    seed: int,
+    normalization_seed: int | None = None,
+) -> None:
     """Populate Keras layers using the existing independent seeded-weight recipe."""
     rng = np.random.Generator(np.random.PCG64(seed))
-    layers = {}
+    layers: dict[str, list[npt.NDArray[np.float32]]] = {}
     normalization_rng = (
         np.random.default_rng(normalization_seed) if normalization_seed is not None else None
     )
@@ -50,6 +120,24 @@ def seed_parameters(model, specs, seed, normalization_seed=None):
 
 def main() -> None:
     """Use the pinned Keras directory iterator and source graph on real frames."""
+    keras = cast(_KerasModule, importlib.import_module("keras"))
+    tf = cast(_TensorFlowModule, importlib.import_module("tensorflow"))
+    custom_scale_layer = cast(
+        object,
+        importlib.import_module(
+            "keras.src.applications.inception_resnet_v2"
+        ).CustomScaleLayer,
+    )
+    preprocess_input = cast(
+        object,
+        importlib.import_module("keras.applications.imagenet_utils").preprocess_input,
+    )
+    data_gen_cls = cast(
+        Callable[..., _ImageDataGenerator],
+        importlib.import_module("tensorflow.keras.preprocessing.image").ImageDataGenerator,
+    )
+    savez = cast(_ArchiveWriter, np.savez_compressed)
+
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--xray", type=Path, default=Path.home() / ".cache/medmlx/test-data/chest_xray.jpg"
@@ -62,7 +150,7 @@ def main() -> None:
     tf.config.threading.set_inter_op_parallelism_threads(1)
     args.output.mkdir(parents=True, exist_ok=True)
     with np.load(FIXTURES / "keras_checkpoint.npz", allow_pickle=False) as checkpoint:
-        metadata = json.loads(checkpoint["metadata"].item())
+        metadata = cast(dict[str, object], json.loads(str(checkpoint["metadata"].item())))
     metadata["image_source"] = "chest X-ray"
     metadata.pop("input_seed", None)
     metadata.pop("slice_input_seed", None)
@@ -75,7 +163,10 @@ def main() -> None:
         "slice_gray": (37, 23),
         "slice_rgba": (13, 9),
     }
-    outputs = {"metadata": np.asarray(json.dumps(metadata)), "cases": np.asarray(list(shapes))}
+    outputs: dict[str, object] = {
+        "metadata": np.asarray(json.dumps(metadata, allow_nan=False)),
+        "cases": np.asarray(list(shapes)),
+    }
     with (
         Image.open(args.xray) as source,
         tempfile.TemporaryDirectory(prefix="radimagenet-xray-") as temp,
@@ -95,8 +186,8 @@ def main() -> None:
             outputs[f"png::{case}"] = np.frombuffer(
                 (directory / "image.png").read_bytes(), dtype=np.uint8
             )
-            iterator = tf.keras.preprocessing.image.ImageDataGenerator(
-                preprocessing_function=keras.applications.imagenet_utils.preprocess_input,
+            iterator = data_gen_cls(
+                preprocessing_function=preprocess_input,
                 rescale=1.0 / 255.0,
             ).flow_from_directory(
                 str(directory.parent),
@@ -107,23 +198,23 @@ def main() -> None:
                 interpolation="nearest",
             )
             outputs[f"prepared::{case}"] = next(iterator)
-    np.savez_compressed(args.output / "keras_preprocessing.npz", **outputs)
+    savez(args.output / "keras_preprocessing.npz", **outputs)
     with np.load(FIXTURES / "keras_checkpoint.npz", allow_pickle=False) as checkpoint:
-        config = json.loads(checkpoint["model_config"].item())
-        specs = json.loads(checkpoint["weight_specs"].item())
+        config = cast(ModelConfig, json.loads(str(checkpoint["model_config"].item())))
+        specs = cast(list[WeightSpec], json.loads(str(checkpoint["weight_specs"].item())))
         model = keras.Model.from_config(config["config"])
         seed_parameters(model, specs, int(checkpoint["weight_seed"].item()))
     for case, output in (
         ("rgb", "keras_resnet50_runner"),
         ("slice_gray", "keras_resnet50_runner_gray"),
     ):
-        images = outputs[f"prepared::{case}"]
+        images = cast(npt.NDArray[np.float32], outputs[f"prepared::{case}"])
         spatial = model(images, training=False).numpy()
         pooled = np.mean(spatial, axis=(1, 2), dtype=np.float32)
         recorded_metadata = dict(metadata)
-        np.savez_compressed(
+        savez(
             args.output / f"{output}.npz",
-            metadata=json.dumps(recorded_metadata),
+            metadata=json.dumps(recorded_metadata, allow_nan=False),
             images=images,
             spatial=spatial,
             pooled=pooled,
@@ -144,24 +235,26 @@ def main() -> None:
             for suffix in ("spatial", "classifier"):
                 name = f"application_{family}_{suffix}.npz"
                 with np.load(FIXTURES / name, allow_pickle=False) as archive:
-                    saved = {
+                    saved: dict[str, object] = {
                         key: archive[key]
                         for key in archive.files
                         if key not in {"images", "expected"}
                     }
-                config = json.loads(saved["model_config"].item())
+                    raw_config = str(archive["model_config"].item())
+                    raw_specs = str(archive["weight_specs"].item())
+                    raw_meta = str(archive["metadata"].item())
+                    seed = int(archive["seed"].item())
+                config = cast(ModelConfig, json.loads(raw_config))
                 model = keras.Model.from_config(
-                    config["config"], custom_objects={"CustomScaleLayer": CustomScaleLayer}
+                    config["config"], custom_objects={"CustomScaleLayer": custom_scale_layer}
                 )
-                seed_parameters(
-                    model, json.loads(saved["weight_specs"].item()), int(saved["seed"].item())
-                )
+                seed_parameters(model, cast(list[WeightSpec], json.loads(raw_specs)), seed)
                 expected = model(images, training=False).numpy()
-                metadata = json.loads(saved["metadata"].item())
+                metadata = cast(dict[str, object], json.loads(raw_meta))
                 metadata["image_source"] = "chest X-ray"
                 metadata.pop("input_seed", None)
-                saved["metadata"] = np.asarray(json.dumps(metadata))
-                np.savez_compressed(args.output / name, **saved, images=images, expected=expected)
+                saved["metadata"] = np.asarray(json.dumps(metadata, allow_nan=False))
+                savez(args.output / name, **saved, images=images, expected=expected)
                 del model
                 keras.backend.clear_session()
                 gc.collect()
@@ -178,28 +271,27 @@ def main() -> None:
                 frame -= np.float32(0.5)
             images = np.stack([frame if index == 0 else frame[::-1] for index in range(batch)])
             with np.load(FIXTURES / f"{checkpoint_name}.npz", allow_pickle=False) as checkpoint:
-                config = json.loads(checkpoint["model_config"].item())
-                model = keras.Model.from_config(config["config"])
+                config = cast(ModelConfig, json.loads(str(checkpoint["model_config"].item())))
                 normalization_seed = (
                     int(checkpoint["normalization_seed"].item())
                     if "normalization_seed" in checkpoint
                     else None
                 )
-                seed_parameters(
-                    model,
-                    json.loads(checkpoint["weight_specs"].item()),
-                    int(checkpoint["weight_seed"].item()),
-                    normalization_seed,
+                specs = cast(
+                    list[WeightSpec], json.loads(str(checkpoint["weight_specs"].item()))
                 )
-                metadata = json.loads(checkpoint["metadata"].item())
+                weight_seed = int(checkpoint["weight_seed"].item())
+                metadata = cast(dict[str, object], json.loads(str(checkpoint["metadata"].item())))
+            model = keras.Model.from_config(config["config"])
+            seed_parameters(model, specs, weight_seed, normalization_seed)
             metadata["image_source"] = "chest X-ray"
             metadata.pop("input_seed", None)
             metadata.pop("slice_input_seed", None)
             spatial = model(images, training=False).numpy()
             pooled = np.mean(spatial, axis=(1, 2), dtype=np.float32)
-            np.savez_compressed(
+            savez(
                 args.output / f"keras_resnet50_{case}.npz",
-                metadata=json.dumps(metadata),
+                metadata=json.dumps(metadata, allow_nan=False),
                 images=images,
                 spatial=spatial,
                 pooled=pooled,

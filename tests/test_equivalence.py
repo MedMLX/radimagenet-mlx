@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, cast
 import numpy as np
 import pytest
 from _reference_checkpoint import load_reference, write_native_checkpoint
-from medmlx_core.typing import ArrayFactory
+from medmlx_core.typing import ArrayConstructor
 
 from radimagenet_mlx._typing import FloatArray
 
@@ -61,7 +61,7 @@ def test_resnet50_matches_keras_with_initialized_normalization(tmp_path: Path) -
     fixture = load_reference(FIXTURES / "keras_resnet50_initialized.npz")
     model = RadImageNetResNet50Mlx(checkpoint)
     spatial = model.spatial_features(fixture["images"])
-    pooled = model.features_mlx(cast(ArrayFactory, mx.array)(fixture["images"]))
+    pooled = model.features_mlx(cast(ArrayConstructor, mx.array)(fixture["images"]))
     assert isinstance(pooled, mx.array)
     assert spatial.shape == fixture["spatial"].shape == (2, 2, 2, 2048)
     assert pooled.shape == fixture["pooled"].shape == (2, 2048)

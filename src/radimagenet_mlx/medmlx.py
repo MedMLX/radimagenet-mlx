@@ -14,7 +14,7 @@ from __future__ import annotations
 import json
 from collections.abc import Callable, Generator, Iterator, Sequence
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import ExitStack, closing, contextmanager
+from contextlib import ExitStack, contextmanager
 from pathlib import Path
 from threading import Lock
 from typing import TYPE_CHECKING, Literal, Self, cast
@@ -136,7 +136,8 @@ def _decode_image(
     """
     with ExitStack() as resources:
         try:
-            with measure_stage("preprocessing"), Image.open(path) as source:
+            with measure_stage("preprocessing"):
+                source = resources.enter_context(Image.open(path))
                 if source.mode in ("I", "F") or source.mode.startswith("I;16"):
                     raise InvalidInputError(
                         f"RadImageNet requires an 8-bit image; {path} has Pillow mode "
@@ -144,14 +145,11 @@ def _decode_image(
                     )
                 if release_small is not None and source.width * source.height <= (1 << 20):
                     release_small()
-                # A failed future retains its traceback. Close even a partially decoded core.
                 if source.mode == "RGB":
                     image = source
+                    image.load()
                 else:
-                    with closing(source):
-                        image = source.convert("RGB")
-                resources.callback(image.close)
-                image.load()
+                    image = resources.enter_context(source.convert("RGB"))
         except (OSError, ValueError) as error:
             raise InvalidInputError(
                 f"RadImageNet requires a 2D image file Pillow can read (PNG or JPEG): "
@@ -434,13 +432,14 @@ def run(
     architecture = _architecture(model)
     selected = _selection(output_selection)
     source = input_file("image_path", image_path)
-    output_targets(output_dir, OUTPUT_FILES, overwrite=overwrite, inputs=[source])
+    targets = output_targets(output_dir, OUTPUT_FILES, overwrite=overwrite, inputs=[source])
     # Decode first so an unreadable image fails before any download.
     with _decode_image(source) as decoded:
         checkpoint = _checkpoint(model, architecture, weights_path)
-        targets = output_targets(
-            output_dir, OUTPUT_FILES, overwrite=overwrite, inputs=[source, checkpoint]
-        )
+        checkpoint_ids = _path_ids(checkpoint)
+        for path in targets.values():
+            if _path_ids(path) & checkpoint_ids:
+                raise InvalidInputError(f"Output {path} would replace input {checkpoint}")
         from radimagenet_mlx.mlx_model import RadImageNetMlx
 
         with measure_stage("loading"):
@@ -491,7 +490,7 @@ def _write_features(
         metadata["classifier_output"] = encoder.graph.output
         metadata["classification_shape"] = list(predictions.shape)
     writes[targets["metadata"]] = lambda path: path.write_text(
-        json.dumps(metadata, indent=2, sort_keys=True), encoding="utf-8"
+        json.dumps(metadata, indent=2, sort_keys=True, allow_nan=False), encoding="utf-8"
     )
     publish(writes, remove=[path for path in targets.values() if path not in writes])
     outputs: FeatureOutputs = {

@@ -8,11 +8,17 @@ from typing import TYPE_CHECKING, Protocol, cast
 
 import numpy as np
 import pytest
-from _reference_checkpoint import KERAS_VERSION, TENSORFLOW_VERSION, write_native_checkpoint
+from _reference_checkpoint import (
+    KERAS_VERSION,
+    TENSORFLOW_VERSION,
+    ModelConfig,
+    WeightSpec,
+    write_native_checkpoint,
+)
 from medmlx_core.errors import AssetNotReadyError
 
-from radimagenet_mlx._typing import FloatArray, JsonObject, JsonValue, ModelConfig, WeightSpec
-from radimagenet_mlx.checkpoint import load_checkpoint
+from radimagenet_mlx._typing import FloatArray, JsonObject, JsonValue
+from radimagenet_mlx.checkpoint import load_native_checkpoint
 from radimagenet_mlx.graph import Architecture, object_value, tensor_references
 
 if TYPE_CHECKING:
@@ -87,9 +93,8 @@ def _as_keras2(config: JsonObject) -> JsonObject:
 @pytest.mark.metal
 @pytest.mark.parametrize("family", list(Architecture))
 @pytest.mark.parametrize("suffix", ["spatial", "classifier"])
-@pytest.mark.parametrize("fold_batch_norm", [False, True])
 def test_complete_application_matches_independent_keras(
-    tmp_path: Path, family: Architecture, suffix: str, fold_batch_norm: bool,
+    tmp_path: Path, family: Architecture, suffix: str,
 ) -> None:
     """Compare seeded backbones, pooled features and optional classifiers with Keras."""
     from radimagenet_mlx import RadImageNetMlx
@@ -97,7 +102,7 @@ def test_complete_application_matches_independent_keras(
     saved = recipe(family, suffix)
     path = tmp_path / "model.safetensors"
     checkpoint(path, saved)
-    model = RadImageNetMlx(path, architecture=family, fold_batch_norm=fold_batch_norm)
+    model = RadImageNetMlx(path, architecture=family)
     images = cast(FloatArray, saved["images"])
     result = model.extract(images)
     backbone = recipe(family, "spatial")["expected"]
@@ -151,7 +156,7 @@ def test_safetensors_rejects_invalid_checkpoint(tmp_path: Path, damage: str) -> 
         metadata["model_config"] = "{}"
     cast(SafetensorsWriter, mx).save_safetensors(str(path), tensors, metadata=metadata)
     with pytest.raises(AssetNotReadyError):
-        load_checkpoint(path)
+        load_native_checkpoint(path)
 
 
 @pytest.mark.metal

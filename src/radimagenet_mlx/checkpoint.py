@@ -7,11 +7,10 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
-import numpy as np
 from medmlx_core.errors import AssetNotReadyError
 from medmlx_core.runtime import import_mlx
 
-from radimagenet_mlx._typing import FloatArray, JsonValue
+from radimagenet_mlx._typing import JsonValue
 from radimagenet_mlx.graph import (
     BatchNorm,
     Conv,
@@ -27,23 +26,6 @@ from radimagenet_mlx.graph import (
 
 if TYPE_CHECKING:
     from mlx.core import array
-
-
-@dataclass(frozen=True)
-class Weight:
-    """One parameter as float32 in MLX layout (Conv2D kernels OHWI, Dense kernels unchanged)."""
-
-    node: str
-    parameter: str
-    value: FloatArray
-
-
-@dataclass(frozen=True)
-class Checkpoint:
-    """A parsed graph with its validated float32 parameters in MLX layout."""
-
-    graph: Graph
-    weights: tuple[Weight, ...]
 
 
 @dataclass(frozen=True)
@@ -163,24 +145,6 @@ def _load_native_safetensors(path: Path) -> NativeCheckpoint:
 
 def load_native_checkpoint(path: Path) -> NativeCheckpoint:
     """Validate native tensors once without a host representation or reconstruction."""
-    if path.suffix != ".safetensors":
+    if path.suffix.lower() != ".safetensors":
         raise AssetNotReadyError(f"RadImageNet requires a safetensors checkpoint: {path}")
     return _load_native_safetensors(path)
-
-
-def load_checkpoint(path: Path) -> Checkpoint:
-    """Load a safetensors graph and its exact, finite float32 parameters.
-
-    Graph metadata describes a supported Keras architecture; tensors use MLX
-    layout. The graph and parameters are validated, but source identity and
-    provenance are not authenticated.
-
-    Raises:
-        AssetNotReadyError: If the file is not a valid supported checkpoint.
-    """
-    saved = load_native_checkpoint(path)
-    weights: list[Weight] = []
-    for name, value in saved.weights.items():
-        node, parameter = name.rsplit("/", 1)
-        weights.append(Weight(node, parameter, cast(FloatArray, np.asarray(value))))
-    return Checkpoint(saved.graph, tuple(weights))

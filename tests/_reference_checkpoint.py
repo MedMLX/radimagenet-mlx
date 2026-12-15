@@ -5,10 +5,36 @@ from __future__ import annotations
 import json
 from collections.abc import Iterator
 from pathlib import Path
+from typing import NotRequired, TypedDict
 
 import numpy as np
 
-from radimagenet_mlx._typing import FloatArray, HostArray, ModelConfig, WeightSpec
+from radimagenet_mlx._typing import FloatArray, HostArray
+
+
+class LayerConfig(TypedDict):
+    epsilon: NotRequired[float]
+
+
+class Layer(TypedDict):
+    class_name: str
+    name: str
+    config: LayerConfig
+
+
+class NetworkConfig(TypedDict):
+    layers: list[Layer]
+    output_layers: list[str | list[str | int]]
+
+
+class ModelConfig(TypedDict):
+    config: NetworkConfig
+
+
+class WeightSpec(TypedDict):
+    layer: str
+    key: str
+    shape: list[int]
 
 TENSORFLOW_VERSION = "2.20.0"
 KERAS_VERSION = "3.15.0"

@@ -9,13 +9,18 @@ from typing import NoReturn, cast
 import medmlx_core.weights as core_weights
 import numpy as np
 import pytest
-from _reference_checkpoint import load_reference, write_native_checkpoint
+from _reference_checkpoint import (
+    ModelConfig,
+    WeightSpec,
+    load_reference,
+    write_native_checkpoint,
+)
 from medmlx_core.errors import InvalidInputError
 from medmlx_core.outputs import validate_outputs
 from medmlx_core.testing import assert_provider_outputs
 
 from radimagenet_mlx import medmlx
-from radimagenet_mlx._typing import FloatArray, ModelConfig, WeightSpec
+from radimagenet_mlx._typing import FloatArray
 from radimagenet_mlx.graph import Architecture
 
 FIXTURES = Path(__file__).parent / "fixtures"

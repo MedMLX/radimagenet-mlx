@@ -11,7 +11,7 @@ from typing import Literal, cast
 
 import numpy as np
 import pytest
-from _reference_checkpoint import write_native_checkpoint
+from _reference_checkpoint import ModelConfig, WeightSpec, write_native_checkpoint
 from hypothesis import given, settings
 from hypothesis import strategies as st
 from medmlx_core.errors import AssetNotReadyError, InvalidInputError
@@ -25,7 +25,7 @@ from radimagenet_mlx import (
     RadImageNetResNet50Mlx,
     medmlx,
 )
-from radimagenet_mlx._typing import JsonValue, ModelConfig, WeightSpec
+from radimagenet_mlx._typing import JsonValue
 from radimagenet_mlx.graph import (
     ARCHITECTURES,
     Architecture,

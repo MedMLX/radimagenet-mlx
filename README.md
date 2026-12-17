@@ -180,7 +180,7 @@ spatial = encoder.spatial_features(images)  # (1, 7, 7, 2048)
 Follow the [MedMLX MCP setup guide](https://github.com/MedMLX/medmlx/blob/main/docs/mcp.md) to run `radimagenet-resnet50`, `radimagenet-densenet121`, `radimagenet-inceptionv3` and `radimagenet-inceptionresnetv2` from an MCP client. Weights download on first use.
 
 ```sh
-uv tool install --python 3.13 "medmlx[vision,mcp]"
+uv tool install --python 3.13 "medmlx[all,mcp]"
 medmlx describe radimagenet-resnet50
 ```
 

@@ -50,6 +50,7 @@ def _declaration(model_id: str, label: str, peak_memory_gb: float) -> ModelDecla
     return {
         "id": model_id, "label": label, "task": "feature-extraction",
         "run": "radimagenet_mlx.medmlx:run",
+        "validate_arguments": "radimagenet_mlx.medmlx:validate_arguments",
         "cohort": "radimagenet_mlx.medmlx:load_model",
         "summary": f"Radiology-pretrained {label} features for one 2D image.",
         "peak_memory_gb": peak_memory_gb,
@@ -217,6 +218,21 @@ def _selection(value: str) -> OutputSelection:
     if value not in ("all", "pooled"):
         raise InvalidInputError("output_selection must be 'all' or 'pooled'")
     return value
+
+
+def validate_arguments(
+    *,
+    model: object,
+    output_selection: object = "all",
+    **_: object,
+) -> None:
+    """Validate the RadImageNet backbone ID and output selection without disk or MLX."""
+    if not isinstance(model, str):
+        raise InvalidInputError(f"model must be one of {', '.join(ARCHITECTURES)}: {model!r}")
+    _architecture(model)
+    if not isinstance(output_selection, str):
+        raise InvalidInputError("output_selection must be 'all' or 'pooled'")
+    _selection(output_selection)
 
 
 @measure_stage("loading")

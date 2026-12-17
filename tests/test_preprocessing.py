@@ -31,6 +31,17 @@ def test_prepare_image_matches_keras_directory_iterator(tmp_path: Path, case: st
     assert np.array_equal(actual, expected), case
 
 
+def test_rejects_16_bit_color_png(tmp_path: Path) -> None:
+    """Pillow exposes this single-pixel RGB16 PNG as an ordinary RGB image."""
+    path = tmp_path / "color.png"
+    path.write_bytes(bytes.fromhex(
+        "89504e470d0a1a0a0000000d4948445200000001000000011002000000c0e78f9d000000"
+        "0f49444154789c63103209ab98b507000627026b0eded57a0000000049454e44ae426082"
+    ))
+    with pytest.raises(InvalidInputError, match="8-bit"):
+        prepare_image(path)
+
+
 def test_prepare_image_rejects_16_bit_radiograph(tmp_path: Path) -> None:
     """A 16-bit PNG made from a real radiograph raises instead of saturating to white."""
     xray = Path(

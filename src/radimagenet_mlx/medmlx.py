@@ -143,6 +143,11 @@ def _decode_image(
         try:
             with measure_stage("preprocessing"):
                 source = resources.enter_context(Image.open(path))
+                # Pillow reports RGB/RGBA before silently reducing 16-bit PNG channels.
+                if source.format == "PNG" and any(
+                    tile.args in ("RGB;16B", "RGBA;16B", "LA;16B") for tile in source.tile
+                ):
+                    raise InvalidInputError(f"Render this 16-bit PNG as 8-bit first: {path}")
                 if source.mode in ("I", "F") or source.mode.startswith("I;16"):
                     raise InvalidInputError(
                         f"RadImageNet requires an 8-bit image; {path} has Pillow mode "

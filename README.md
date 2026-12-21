@@ -16,7 +16,7 @@ Extract image features with four encoders trained on RadImageNet.
 
 <sub>ResNet50 spatial and pooled features across 148 slices of a [LUNA16](https://doi.org/10.5281/zenodo.3723295) chest CT (Setio et al., 2017; CC BY 4.0, derived from [LIDC-IDRI](https://doi.org/10.7937/K9/TCIA.2015.LO9QL9SX), CC BY 3.0).</sub>
 
-[Model guide](https://medmlx.org/models/radimagenet-mlx/) · [Weights](https://huggingface.co/MedMLX/radimagenet-mlx) · [Original model](https://github.com/BMEII-AI/RadImageNet)
+[Model guide](https://medmlx.org/models/radimagenet-mlx/) · [Get started with MedMLX](https://medmlx.org/get-started/) · [Weights](https://huggingface.co/MedMLX/radimagenet-mlx) · [Original model](https://github.com/BMEII-AI/RadImageNet)
 
 </div>
 

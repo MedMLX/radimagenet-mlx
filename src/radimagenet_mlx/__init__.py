@@ -27,7 +27,7 @@ if TYPE_CHECKING:
     from radimagenet_mlx.mlx_model import RadImageNetMlx as RadImageNetMlx
     from radimagenet_mlx.mlx_model import RadImageNetResNet50Mlx as RadImageNetResNet50Mlx
 
-__version__ = "0.5.0"
+__version__ = "0.5.1"
 
 _EXPORTS = {
     "Architecture": "radimagenet_mlx.graph",

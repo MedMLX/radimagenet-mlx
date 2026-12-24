@@ -13,6 +13,7 @@ from _reference_checkpoint import (
     TENSORFLOW_VERSION,
     ModelConfig,
     WeightSpec,
+    real_reference,
     write_native_checkpoint,
 )
 from medmlx_core.errors import AssetNotReadyError
@@ -43,7 +44,7 @@ WEIGHTS = {
 
 def recipe(family: str, suffix: str) -> dict[str, np.ndarray]:
     """Load one recorded Keras application case and verify its reference versions."""
-    path = FIXTURES.parent.parent / "work/real-reference" / f"application_{family}_{suffix}.npz"
+    path = real_reference(f"application_{family}_{suffix}.npz")
     with np.load(path, allow_pickle=False) as saved:
         assert saved["schema_version"].item() == 1
         assert saved["tensorflow_version"].item() == TENSORFLOW_VERSION
@@ -216,9 +217,7 @@ def test_registered_runner_writes_features(tmp_path: Path, runner: str) -> None:
     from radimagenet_mlx import medmlx
 
     image, folder = tmp_path / "input.png", tmp_path / "weights"
-    with np.load(
-        FIXTURES.parent.parent / "work/real-reference/keras_preprocessing.npz", allow_pickle=False
-    ) as payload:
+    with np.load(real_reference("keras_preprocessing.npz"), allow_pickle=False) as payload:
         image.write_bytes(payload["png::rgb"].tobytes())
     folder.mkdir()
     checkpoint(folder / WEIGHTS[runner], recipe(runner, "spatial"))

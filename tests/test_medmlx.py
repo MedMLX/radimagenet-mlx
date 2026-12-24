@@ -13,6 +13,7 @@ from _reference_checkpoint import (
     ModelConfig,
     WeightSpec,
     load_reference,
+    real_reference,
     write_native_checkpoint,
 )
 from medmlx_core.errors import InvalidInputError
@@ -132,9 +133,7 @@ def _application_checkpoint(
     path: Path, family: Architecture, *, fixed_shape: bool, batch: int | None = None,
 ) -> None:
     """Reconstruct a classifier fixture with the declared fixed or dynamic input axes."""
-    reference = (
-        FIXTURES.parent.parent / "work/real-reference" / f"application_{family}_classifier.npz"
-    )
+    reference = real_reference(f"application_{family}_classifier.npz")
     with np.load(reference, allow_pickle=False) as saved:
         config = cast(ModelConfig, json.loads(saved["model_config"].item()))
         settings = cast(dict[str, object], config["config"]["layers"][0]["config"])

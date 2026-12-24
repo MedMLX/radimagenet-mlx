@@ -43,11 +43,21 @@ REFERENCE_PLATFORM = "darwin-arm64"
 NORMALIZATION_KEYS = {"gamma:0", "beta:0", "moving_mean:0", "moving_variance:0"}
 
 
+def real_reference(filename: str) -> Path:
+    """Locate a local recording, or name the command that makes it."""
+    path = Path(__file__).resolve().parents[1] / "work/real-reference" / filename
+    if not path.is_file():
+        raise FileNotFoundError(
+            f"{path} is missing. Record it with scripts/record_real_reference.py (tests/README.md)"
+        )
+    return path
+
+
 def load_reference(path: Path) -> dict[str, HostArray]:
     """Load a qualified upstream recording; never silently skip missing goldens."""
 
     if path.name == "keras_preprocessing.npz" or path.name.startswith("keras_resnet50_"):
-        path = Path(__file__).resolve().parents[1] / "work/real-reference" / path.name
+        path = real_reference(path.name)
     if not path.is_file():
         raise FileNotFoundError(f"Missing upstream fixture {path}")
     with np.load(path, allow_pickle=False) as saved:

@@ -50,6 +50,7 @@ def _declaration(model_id: str, label: str, peak_memory_gb: float) -> ModelDecla
     return {
         "id": model_id, "label": label, "task": "feature-extraction",
         "run": "radimagenet_mlx.medmlx:run",
+        "validate_arguments": "radimagenet_mlx.medmlx:validate_arguments",
         "cohort": "radimagenet_mlx.medmlx:load_model",
         "summary": f"Radiology-pretrained {label} features for one 2D image.",
         "peak_memory_gb": peak_memory_gb,
@@ -143,6 +144,11 @@ def _decode_image(
         try:
             with measure_stage("preprocessing"):
                 source = resources.enter_context(Image.open(path))
+                # Pillow reports RGB/RGBA before silently reducing 16-bit PNG channels.
+                if source.format == "PNG" and any(
+                    tile.args in ("RGB;16B", "RGBA;16B", "LA;16B") for tile in source.tile
+                ):
+                    raise InvalidInputError(f"Render this 16-bit PNG as 8-bit first: {path}")
                 if source.mode in ("I", "F") or source.mode.startswith("I;16"):
                     raise InvalidInputError(
                         f"RadImageNet requires an 8-bit image; {path} has Pillow mode "
@@ -212,6 +218,21 @@ def _selection(value: str) -> OutputSelection:
     if value not in ("all", "pooled"):
         raise InvalidInputError("output_selection must be 'all' or 'pooled'")
     return value
+
+
+def validate_arguments(
+    *,
+    model: object,
+    output_selection: object = "all",
+    **_: object,
+) -> None:
+    """Validate the RadImageNet backbone ID and output selection without disk or MLX."""
+    if not isinstance(model, str):
+        raise InvalidInputError(f"model must be one of {', '.join(ARCHITECTURES)}: {model!r}")
+    _architecture(model)
+    if not isinstance(output_selection, str):
+        raise InvalidInputError("output_selection must be 'all' or 'pooled'")
+    _selection(output_selection)
 
 
 @measure_stage("loading")

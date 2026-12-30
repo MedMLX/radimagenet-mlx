@@ -585,7 +585,7 @@ requires-dist = [
     { name = "hypothesis", marker = "extra == 'dev'", specifier = ">=6.140,<7" },
     { name = "keras", marker = "python_full_version < '3.14' and extra == 'reference'", specifier = "==3.15.0" },
     { name = "medmlx-core", specifier = ">=0.3.8,<0.4" },
-    { name = "mlx", marker = "platform_machine == 'arm64' and sys_platform == 'darwin'", specifier = ">=0.32.5,<0.33" },
+    { name = "mlx", marker = "platform_machine == 'arm64' and sys_platform == 'darwin'", specifier = ">=0.32.5,<0.34" },
     { name = "numpy", specifier = ">=2.0,<3" },
     { name = "pillow", specifier = ">=13,<14" },
     { name = "pyright", marker = "extra == 'dev'", specifier = "==1.1.414" },

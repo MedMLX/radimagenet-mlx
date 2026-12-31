@@ -86,9 +86,10 @@ The published checkpoints declare 224×224 inputs:
 
 - A checkpoint with a classifier head also writes `predictions.npy`; the published
   encoders have none.
-- **Preprocessing** follows the upstream RadImageNet example: RGB, nearest-neighbor
-  resize to the checkpoint's input size, Caffe-style BGR mean subtraction, then scaling
-  by 1/255.
+- **Preprocessing** follows the upstream RadImageNet example. `prepare_image`
+  converts to RGB, resizes with nearest-neighbor interpolation and reverses the
+  channels to BGR. It subtracts `[103.939, 116.779, 123.68]` before dividing by 255.
+  Pass `size` as `(height, width)`. The result is float32 `(1, height, width, 3)`.
 - Missing or unreadable images raise `InvalidInputError`; missing or mismatched weights
   raise `AssetNotReadyError`.
 

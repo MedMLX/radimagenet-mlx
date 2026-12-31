@@ -23,6 +23,7 @@ import numpy as np
 from medmlx_core.declarations import ModelDeclaration
 from medmlx_core.errors import AssetNotReadyError, InvalidInputError
 from medmlx_core.files import PathLike, input_file, output_targets, publish
+from medmlx_core.images import exceeds_8_bits
 from medmlx_core.outputs import Artifact, artifact
 from medmlx_core.timing import measure_stage
 from medmlx_core.weights import weights_file, weights_revision
@@ -144,15 +145,10 @@ def _decode_image(
         try:
             with measure_stage("preprocessing"):
                 source = resources.enter_context(Image.open(path))
-                # Pillow reports RGB/RGBA before silently reducing 16-bit PNG channels.
-                if source.format == "PNG" and any(
-                    tile.args in ("RGB;16B", "RGBA;16B", "LA;16B") for tile in source.tile
-                ):
-                    raise InvalidInputError(f"Render this 16-bit PNG as 8-bit first: {path}")
-                if source.mode in ("I", "F") or source.mode.startswith("I;16"):
+                if exceeds_8_bits(source):
                     raise InvalidInputError(
-                        f"RadImageNet requires an 8-bit image; {path} has Pillow mode "
-                        f"{source.mode}. Save the image as 8-bit."
+                        f"RadImageNet requires an 8-bit image; {path} stores more than 8 bits "
+                        f"per channel (Pillow mode {source.mode}). Save the image as 8-bit."
                     )
                 if release_small is not None and source.width * source.height <= (1 << 20):
                     release_small()

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import struct
 from pathlib import Path
 from typing import cast
 
@@ -31,15 +32,27 @@ def test_prepare_image_matches_keras_directory_iterator(tmp_path: Path, case: st
     assert np.array_equal(actual, expected), case
 
 
-def test_rejects_16_bit_color_png(tmp_path: Path) -> None:
-    """Pillow exposes this single-pixel RGB16 PNG as an ordinary RGB image."""
-    path = tmp_path / "color.png"
-    path.write_bytes(bytes.fromhex(
+def test_rejects_16_bit_color(tmp_path: Path) -> None:
+    """Pillow opens 16-bit color as an ordinary RGB image and keeps only the high byte."""
+    png = tmp_path / "color.png"
+    png.write_bytes(bytes.fromhex(
         "89504e470d0a1a0a0000000d4948445200000001000000011002000000c0e78f9d000000"
         "0f49444154789c63103209ab98b507000627026b0eded57a0000000049454e44ae426082"
     ))
-    with pytest.raises(InvalidInputError, match="8-bit"):
-        prepare_image(path)
+    tif = tmp_path / "color.tif"
+    Image.new("RGB", (16, 8)).save(tif)
+    data = tif.read_bytes()
+    # Relabel 16x8 pixels of 8 bits as 8x8 pixels of 16 bits, which Pillow cannot write.
+    for before, after in (
+        (struct.pack("<3H", 8, 8, 8), struct.pack("<3H", 16, 16, 16)),
+        (struct.pack("<HHII", 256, 4, 1, 16), struct.pack("<HHII", 256, 4, 1, 8)),
+    ):
+        assert data.count(before) == 1
+        data = data.replace(before, after)
+    tif.write_bytes(data)
+    for path in (png, tif):
+        with pytest.raises(InvalidInputError, match="8-bit"):
+            prepare_image(path)
 
 
 def test_prepare_image_rejects_16_bit_radiograph(tmp_path: Path) -> None:

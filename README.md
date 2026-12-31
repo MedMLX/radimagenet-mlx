@@ -35,6 +35,9 @@ Each backbone downloads its own weights file. Peak memory is for a 1929×2207 ch
 
 ## Install
 
+Use Python 3.13 or 3.14 on an Apple Silicon Mac with Metal. In a fresh project folder,
+create a virtual environment with [uv](https://docs.astral.sh/uv/getting-started/installation/).
+
 ```bash
 uv venv --python 3.13
 source .venv/bin/activate
@@ -50,6 +53,7 @@ Each backbone has its own model ID: `radimagenet-resnet50`, `radimagenet-densene
 from radimagenet_mlx import run
 
 result = run(model="radimagenet-resnet50", image_path="image.png", output_dir="outputs")
+print(result["outputs"]["features"])
 ```
 
 Only the selected backbone's weights download from `MedMLX/radimagenet-mlx` on first
@@ -180,9 +184,20 @@ spatial = encoder.spatial_features(images)  # (1, 7, 7, 2048)
 
 Follow the [MedMLX MCP setup guide](https://github.com/MedMLX/medmlx/blob/main/docs/mcp.md) to run `radimagenet-resnet50`, `radimagenet-densenet121`, `radimagenet-inceptionv3` and `radimagenet-inceptionresnetv2` from an MCP client. Weights download on first use.
 
+For the CLI and MCP server, install the `vision` group in an isolated tool
+environment. Skip the install if you already have `medmlx[all,mcp]`.
+
 ```sh
-uv tool install --python 3.13 "medmlx[all,mcp]"
+uv tool install --python 3.13 "medmlx[vision,mcp]>=0.17.0"
+medmlx doctor radimagenet-resnet50
 medmlx describe radimagenet-resnet50
+```
+
+Load the pooled vector from `outputs/cli-features/features.npy`. Check the selected network in `outputs/cli-features/features.json`.
+
+```sh
+medmlx run radimagenet-resnet50 image_path=image.png output_selection=pooled \
+  output_dir=outputs/cli-features
 ```
 
 ## License

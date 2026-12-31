@@ -157,7 +157,9 @@ def _decode_image(
                     image.load()
                 else:
                     image = resources.enter_context(source.convert("RGB"))
-        except (OSError, ValueError) as error:
+        except InvalidInputError:
+            raise
+        except (Image.DecompressionBombError, OSError, ValueError) as error:
             raise InvalidInputError(
                 f"RadImageNet requires a 2D image file Pillow can read (PNG or JPEG): "
                 f"{path}: {error}"
@@ -254,9 +256,9 @@ def _batch_targets(
     if not image_paths or len(image_paths) != len(output_dirs):
         raise InvalidInputError("image_paths and output_dirs must have the same nonzero length")
     sources = tuple(input_file("image_paths", value) for value in image_paths)
-    inputs = _path_ids(checkpoint)
-    for source in sources:
-        inputs.update(_path_ids(source))
+    # output_targets checks each job against its own inputs. Check other jobs
+    # here too, without scanning the whole cohort again for every output.
+    inputs = {key for source in sources for key in _path_ids(source)}
     jobs: list[tuple[Path, dict[str, Path]]] = []
     seen: set[Path | tuple[int, int]] = set()
     for source, output_dir in zip(sources, output_dirs, strict=True):
@@ -454,14 +456,13 @@ def run(
     architecture = _architecture(model)
     selected = _selection(output_selection)
     source = input_file("image_path", image_path)
-    targets = output_targets(output_dir, OUTPUT_FILES, overwrite=overwrite, inputs=[source])
+    output_targets(output_dir, OUTPUT_FILES, overwrite=overwrite, inputs=[source])
     # Decode first so an unreadable image fails before any download.
     with _decode_image(source) as decoded:
         checkpoint = _checkpoint(model, architecture, weights_path)
-        checkpoint_ids = _path_ids(checkpoint)
-        for path in targets.values():
-            if _path_ids(path) & checkpoint_ids:
-                raise InvalidInputError(f"Output {path} would replace input {checkpoint}")
+        targets = output_targets(
+            output_dir, OUTPUT_FILES, overwrite=overwrite, inputs=[source, checkpoint]
+        )
         from radimagenet_mlx.mlx_model import RadImageNetMlx
 
         with measure_stage("loading"):

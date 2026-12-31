@@ -19,6 +19,7 @@ from _reference_checkpoint import (
 from medmlx_core.errors import InvalidInputError
 from medmlx_core.outputs import validate_outputs
 from medmlx_core.testing import assert_provider_outputs
+from PIL import Image
 
 from radimagenet_mlx import medmlx
 from radimagenet_mlx._typing import FloatArray
@@ -88,7 +89,8 @@ def test_resnet50_runner_matches_keras(
 @pytest.mark.parametrize(
     "problem",
     ["missing_image", "unknown_model", "overwrite_not_bool", "existing_output",
-     "output_links_image", "unreadable_image", "truncated_image", "output_selection"],
+     "output_links_image", "unreadable_image", "oversized_image", "truncated_image",
+     "output_selection"],
 )
 def test_runner_rejects_invalid_arguments_before_download(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, problem: str,
@@ -114,6 +116,8 @@ def test_runner_rejects_invalid_arguments_before_download(
         overwrite = True
     elif problem == "unreadable_image":
         image.write_bytes(b"not an image")
+    elif problem == "oversized_image":
+        monkeypatch.setattr(Image, "MAX_IMAGE_PIXELS", 1)
     elif problem == "truncated_image":
         encoded = INPUTS["png::rgb"].tobytes()
         image.write_bytes(encoded[:len(encoded) // 2])
@@ -126,6 +130,19 @@ def test_runner_rejects_invalid_arguments_before_download(
         medmlx.run(
             model=model, image_path=image_path, output_dir=str(output), overwrite=overwrite,
             output_selection=selection,
+        )
+
+
+def test_runner_refuses_output_linked_to_checkpoint(tmp_path: Path) -> None:
+    """An overwrite must not replace the checkpoint resolved after decoding."""
+    image = write_png(tmp_path, "gray")
+    checkpoint = tmp_path / medmlx.CHECKPOINT_FILES[Architecture.RESNET50]
+    checkpoint.write_bytes(b"unread")
+    (tmp_path / "features.npy").hardlink_to(checkpoint)
+    with pytest.raises(InvalidInputError):
+        medmlx.run(
+            model="radimagenet-resnet50", image_path=image, output_dir=tmp_path,
+            weights_path=tmp_path, overwrite=True,
         )
 
 

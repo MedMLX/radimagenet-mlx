@@ -39,8 +39,8 @@ class NativeCheckpoint:
 def _weight_shapes(node: Node, channels: int) -> dict[str, tuple[int, ...]]:
     """Expected parameter shapes of ``node`` given its ``channels`` input width.
 
-    Conv kernels are in Keras HWIO order here; ``_load_safetensors`` maps them to the
-    stored OHWI layout.
+    Conv kernels are in Keras HWIO order here. ``load_native_checkpoint`` checks
+    the stored OHWI layout.
     """
     op = node.operation
     if isinstance(op, Conv):
@@ -107,8 +107,10 @@ def _shapes(graph: Graph) -> dict[str, dict[str, tuple[int, ...]]]:
     return expected
 
 
-def _load_native_safetensors(path: Path) -> NativeCheckpoint:
+def load_native_checkpoint(path: Path) -> NativeCheckpoint:
     """Load declarative graph metadata and finite FP32 tensors in MLX layout."""
+    if path.suffix.lower() != ".safetensors":
+        raise AssetNotReadyError(f"RadImageNet requires a safetensors checkpoint: {path}")
     mx = import_mlx()
     try:
         tensors, metadata = mx.load(str(path), format="safetensors", return_metadata=True)
@@ -141,10 +143,3 @@ def _load_native_safetensors(path: Path) -> NativeCheckpoint:
         return NativeCheckpoint(graph, tensors)
     except (KeyError, ValueError, TypeError, OSError, RuntimeError) as error:
         raise AssetNotReadyError(f"Invalid RadImageNet safetensors checkpoint: {error}") from error
-
-
-def load_native_checkpoint(path: Path) -> NativeCheckpoint:
-    """Validate native tensors once without a host representation or reconstruction."""
-    if path.suffix.lower() != ".safetensors":
-        raise AssetNotReadyError(f"RadImageNet requires a safetensors checkpoint: {path}")
-    return _load_native_safetensors(path)

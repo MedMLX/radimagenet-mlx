@@ -169,6 +169,8 @@ def test_pooled_batch_session_matches_full_features(
     family: Architecture, fixed_shape: bool, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """All backbones preserve pooled vectors, classifier defaults, batch tails and model reuse."""
+    import mlx.core as mx
+
     from radimagenet_mlx import mlx_model
 
     folder = tmp_path / "weights"
@@ -216,6 +218,8 @@ def test_pooled_batch_session_matches_full_features(
                 np.load(result["outputs"]["features"]), expected.features[index:index + 1],
                 rtol=2e-4, atol=2e-5,
             )
+        assert mx.get_cache_memory() > 0
+    assert mx.get_cache_memory() == 0
     with pytest.raises(RuntimeError, match="closed"):
         session.run(image_path=images[0], output_dir=str(tmp_path / "closed"))
 

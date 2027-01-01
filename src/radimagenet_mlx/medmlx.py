@@ -120,8 +120,8 @@ def prepare_image(path: Path, size: tuple[int, int] = INPUT_SIZE) -> FloatArray:
     ``rescale``. One route serves all four backbones; only ``size`` differs.
 
     Non-RGB frames use Pillow's ``convert("RGB")``, as in Keras ``load_img``. Images
-    with 16-bit, 32-bit or float pixels (Pillow modes ``I``, ``F`` and ``I;16*``)
-    are rejected, since that conversion would clip them to 0-255; save them as 8-bit.
+    with 16-bit (gray or color), 32-bit or float pixels are rejected, since Pillow
+    would clip or truncate them to 8 bits; save them as 8-bit.
 
     Raises:
         InvalidInputError: If Pillow cannot read ``path`` as a 2D image, or the image
@@ -308,9 +308,13 @@ class RadImageNetModel:
         self.close()
 
     def close(self) -> None:
-        """Release the network; later calls raise ``RuntimeError``."""
-        self._encoder = None
+        """Release the network and MLX's freed buffers; later calls raise ``RuntimeError``."""
         self._closed = True
+        if self._encoder is not None:
+            from medmlx_core.runtime import import_mlx
+
+            self._encoder = None
+            import_mlx().clear_cache()
 
     def _network(self) -> RadImageNetMlx:
         """Load once after input decode, rejecting changes to the bound file."""

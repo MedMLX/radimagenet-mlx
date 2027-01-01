@@ -57,7 +57,8 @@ print(result["outputs"]["features"])
 ```
 
 Only the selected backbone's weights download from `MedMLX/radimagenet-mlx` on first
-use; `medmlx setup radimagenet-resnet50` downloads them ahead of time. For local weights,
+use; `medmlx setup radimagenet-resnet50`, from the [MedMLX](https://github.com/MedMLX/radimagenet-mlx#use-with-medmlx) install,
+downloads them ahead of time. For local weights,
 pass a folder containing the backbone's weights file as `weights_path`.
 
 ### Inputs and outputs
@@ -101,7 +102,8 @@ The published checkpoints declare 224×224 inputs:
 
 - **8-bit images only:** an image with 16-bit, 32-bit or float pixels raises
   `InvalidInputError` naming its Pillow mode, because the RGB step would clip it to
-  0–255. Save such images as 8-bit first.
+  0–255. Save such images as 8-bit first. Release 0.5.1 does not catch 16-bit color TIFF
+  files; the unreleased development version does.
 - Output paths must differ from the input and from each other.
 
 ### Several images

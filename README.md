@@ -7,7 +7,7 @@ Extract image features with four encoders trained on RadImageNet.
 [![PyPI](https://img.shields.io/pypi/v/radimagenet-mlx)](https://pypi.org/project/radimagenet-mlx/)
 [![Python](https://img.shields.io/pypi/pyversions/radimagenet-mlx)](https://pypi.org/project/radimagenet-mlx/)
 [![Downloads](https://raw.githubusercontent.com/MedMLX/.github/badges/radimagenet-mlx.svg)](https://github.com/MedMLX/.github/blob/badges/README.md)
-[![License](https://img.shields.io/badge/License-Apache_2.0-blue)](https://github.com/MedMLX/radimagenet-mlx/blob/v0.5.1/LICENSE)
+[![License](https://img.shields.io/badge/License-Apache_2.0-blue)](https://github.com/MedMLX/radimagenet-mlx/blob/v0.5.2/LICENSE)
 [![Apple Silicon](https://img.shields.io/badge/Apple_Silicon-MLX-black?logo=apple)](https://github.com/ml-explore/mlx)
 [![Hugging Face](https://img.shields.io/badge/%F0%9F%A4%97_Hugging_Face-weights-yellow)](https://huggingface.co/MedMLX/radimagenet-mlx)
 [![MedMLX](https://img.shields.io/badge/MedMLX-A51C30)](https://github.com/MedMLX/medmlx)
@@ -41,7 +41,7 @@ create a virtual environment with [uv](https://docs.astral.sh/uv/getting-started
 ```bash
 uv venv --python 3.13
 source .venv/bin/activate
-uv pip install "radimagenet-mlx>=0.5.1"
+uv pip install "radimagenet-mlx>=0.5.2"
 ```
 
 ## Run
@@ -102,8 +102,7 @@ The published checkpoints declare 224×224 inputs:
 
 - **8-bit images only:** an image with 16-bit, 32-bit or float pixels raises
   `InvalidInputError` naming its Pillow mode, because the RGB step would clip it to
-  0–255. Save such images as 8-bit first. Release 0.5.1 does not catch 16-bit color TIFF
-  files; the unreleased development version does.
+  0–255. Save such images as 8-bit first.
 - Output paths must differ from the input and from each other.
 
 ### Several images
@@ -190,7 +189,7 @@ For the CLI and MCP server, install the `vision` group in an isolated tool
 environment. Skip the install if you already have `medmlx[all,mcp]`.
 
 ```sh
-uv tool install --python 3.13 "medmlx[vision,mcp]>=0.17.0"
+uv tool install --python 3.13 "medmlx[vision,mcp]>=0.18.0"
 medmlx doctor radimagenet-resnet50
 medmlx describe radimagenet-resnet50
 ```
@@ -204,4 +203,4 @@ medmlx run radimagenet-resnet50 image_path=image.png output_selection=pooled \
 
 ## License
 
-[Apache-2.0](https://github.com/MedMLX/radimagenet-mlx/blob/v0.5.1/LICENSE). See [third-party notices](https://github.com/MedMLX/radimagenet-mlx/blob/v0.5.1/THIRD_PARTY_NOTICES.md). Model weights retain their publisher terms.
+[Apache-2.0](https://github.com/MedMLX/radimagenet-mlx/blob/v0.5.2/LICENSE). See [third-party notices](https://github.com/MedMLX/radimagenet-mlx/blob/v0.5.2/THIRD_PARTY_NOTICES.md). Model weights retain their publisher terms.

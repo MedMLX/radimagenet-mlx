@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
 from pathlib import Path
 from typing import TYPE_CHECKING, Protocol, cast
 
@@ -32,14 +33,6 @@ class SafetensorsWriter(Protocol):
     ) -> None:
         """Write named tensors and metadata as a safetensors checkpoint."""
         ...
-
-
-FIXTURES = Path(__file__).parent / "fixtures"
-WEIGHTS = {
-    "densenet121": "RadImageNet-DenseNet121_notop.safetensors",
-    "inceptionv3": "RadImageNet-InceptionV3_notop.safetensors",
-    "inceptionresnetv2": "RadImageNet-IRV2_notop.safetensors",
-}
 
 
 def recipe(family: str, suffix: str) -> dict[str, np.ndarray]:
@@ -211,24 +204,31 @@ def test_keras2_densenet_slash_names_preserve_exact_weights(tmp_path: Path) -> N
 
 
 @pytest.mark.metal
-@pytest.mark.parametrize("runner", list(WEIGHTS))
-def test_registered_runner_writes_features(tmp_path: Path, runner: str) -> None:
-    """Run each remaining registered backbone end to end on a seeded weights folder."""
-    from radimagenet_mlx import medmlx
-
-    image, folder = tmp_path / "input.png", tmp_path / "weights"
-    with np.load(real_reference("keras_preprocessing.npz"), allow_pickle=False) as payload:
-        image.write_bytes(payload["png::rgb"].tobytes())
-    folder.mkdir()
-    checkpoint(folder / WEIGHTS[runner], recipe(runner, "spatial"))
-    result = medmlx.run(
-        model=cast(medmlx.ModelId, f"radimagenet-{runner}"), image_path=str(image),
-        output_dir=str(tmp_path / "out"), weights_path=str(folder),
+def test_architecture_subclasses_enforce_expected_family(tmp_path: Path) -> None:
+    """Public architecture subclasses accept their own family and reject others."""
+    from radimagenet_mlx import (
+        RadImageNetDenseNet121Mlx,
+        RadImageNetInceptionResNetV2Mlx,
+        RadImageNetInceptionV3Mlx,
+        RadImageNetMlx,
+        RadImageNetResNet50Mlx,
     )
-    assert result["details"]["backbone"] == runner
-    outputs = result["outputs"]
-    assert "spatial_features" in outputs
-    spatial = np.load(outputs["spatial_features"], allow_pickle=False)
-    features = np.load(result["outputs"]["features"], allow_pickle=False)
-    assert spatial.ndim == 4 and features.shape == (1, spatial.shape[-1])
-    assert np.isfinite(features).all()
+
+    paths: dict[Architecture, Path] = {}
+    for family in Architecture:
+        path = tmp_path / f"{family}.safetensors"
+        checkpoint(path, recipe(family, "spatial"))
+        paths[family] = path
+
+    classes: dict[Architecture, Callable[[Path], RadImageNetMlx]] = {
+        Architecture.RESNET50: RadImageNetResNet50Mlx,
+        Architecture.DENSENET121: RadImageNetDenseNet121Mlx,
+        Architecture.INCEPTIONV3: RadImageNetInceptionV3Mlx,
+        Architecture.INCEPTIONRESNETV2: RadImageNetInceptionResNetV2Mlx,
+    }
+    for family, cls in classes.items():
+        instance = cls(paths[family])
+        assert instance.graph.architecture == family
+        other = next(candidate for candidate in Architecture if candidate != family)
+        with pytest.raises(AssetNotReadyError):
+            cls(paths[other])

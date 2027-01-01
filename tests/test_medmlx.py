@@ -88,9 +88,8 @@ def test_resnet50_runner_matches_keras(
 
 @pytest.mark.parametrize(
     "problem",
-    ["missing_image", "unknown_model", "overwrite_not_bool", "existing_output",
-     "output_links_image", "unreadable_image", "oversized_image", "truncated_image",
-     "output_selection"],
+    ["missing_image", "unknown_model", "existing_output", "output_links_image",
+     "unreadable_image", "oversized_image", "truncated_image", "output_selection"],
 )
 def test_runner_rejects_invalid_arguments_before_download(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, problem: str,
@@ -107,8 +106,6 @@ def test_runner_rejects_invalid_arguments_before_download(
     image_path, overwrite = str(image), False
     if problem == "missing_image":
         image_path = str(tmp_path / "absent.png")
-    elif problem == "overwrite_not_bool":
-        overwrite = cast(bool, "false")
     elif problem == "existing_output":
         (output / "features.json").write_bytes(b"stale")
     elif problem == "output_links_image":

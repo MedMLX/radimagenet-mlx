@@ -14,7 +14,7 @@ from medmlx_core.typing import ArrayConstructor
 from radimagenet_mlx._typing import FloatArray
 
 if TYPE_CHECKING:
-    from radimagenet_mlx import RadImageNetResNet50Mlx
+    from radimagenet_mlx import RadImageNetResNet50
 
 FIXTURES = Path(__file__).parent / "fixtures"
 pytestmark = pytest.mark.metal
@@ -32,7 +32,7 @@ pytestmark = pytest.mark.metal
     ],
 )
 def test_resnet50_matches_keras(
-    encoder: RadImageNetResNet50Mlx, case: str, rtol: float, atol: float
+    encoder: RadImageNetResNet50, case: str, rtol: float, atol: float
 ) -> None:
     """Compare seeded ResNet50 spatial and pooled outputs with Keras recordings."""
     saved = load_reference(FIXTURES / f"keras_resnet50_{case}.npz")
@@ -49,7 +49,7 @@ def test_resnet50_matches_keras_with_initialized_normalization(tmp_path: Path) -
     """Compare default BN epsilons and seed-0 normalization state with Keras."""
     import mlx.core as mx
 
-    from radimagenet_mlx import RadImageNetResNet50Mlx
+    from radimagenet_mlx import RadImageNetResNet50
 
     recipe = load_reference(FIXTURES / "keras_initialized_checkpoint.npz")
     checkpoint = tmp_path / "resnet50.safetensors"
@@ -59,7 +59,7 @@ def test_resnet50_matches_keras_with_initialized_normalization(tmp_path: Path) -
         normalization_seed=int(recipe["normalization_seed"].item()),
     )
     fixture = load_reference(FIXTURES / "keras_resnet50_initialized.npz")
-    model = RadImageNetResNet50Mlx(checkpoint)
+    model = RadImageNetResNet50(checkpoint)
     spatial = model.spatial_features(fixture["images"])
     pooled = model.features_mlx(cast(ArrayConstructor, mx.array)(fixture["images"]))
     assert isinstance(pooled, mx.array)

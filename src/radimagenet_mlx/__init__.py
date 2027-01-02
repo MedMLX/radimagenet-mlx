@@ -15,29 +15,29 @@ if TYPE_CHECKING:
     from radimagenet_mlx.medmlx import prepare_image as prepare_image
     from radimagenet_mlx.medmlx import run as run
     from radimagenet_mlx.mlx_model import OUTPUT_LAYER as OUTPUT_LAYER
+    from radimagenet_mlx.mlx_model import RadImageNet as RadImageNet
     from radimagenet_mlx.mlx_model import (
-        RadImageNetDenseNet121Mlx as RadImageNetDenseNet121Mlx,
+        RadImageNetDenseNet121 as RadImageNetDenseNet121,
     )
     from radimagenet_mlx.mlx_model import (
-        RadImageNetInceptionResNetV2Mlx as RadImageNetInceptionResNetV2Mlx,
+        RadImageNetInceptionResNetV2 as RadImageNetInceptionResNetV2,
     )
     from radimagenet_mlx.mlx_model import (
-        RadImageNetInceptionV3Mlx as RadImageNetInceptionV3Mlx,
+        RadImageNetInceptionV3 as RadImageNetInceptionV3,
     )
-    from radimagenet_mlx.mlx_model import RadImageNetMlx as RadImageNetMlx
-    from radimagenet_mlx.mlx_model import RadImageNetResNet50Mlx as RadImageNetResNet50Mlx
+    from radimagenet_mlx.mlx_model import RadImageNetResNet50 as RadImageNetResNet50
 
 __version__ = "0.5.2"
 
 _EXPORTS = {
     "Architecture": "radimagenet_mlx.graph",
-    "RadImageNetMlx": "radimagenet_mlx.mlx_model",
+    "RadImageNet": "radimagenet_mlx.mlx_model",
     "OUTPUT_LAYER": "radimagenet_mlx.mlx_model",
     "POOLED_OUTPUT_LAYER": "radimagenet_mlx.features",
-    "RadImageNetDenseNet121Mlx": "radimagenet_mlx.mlx_model",
-    "RadImageNetInceptionResNetV2Mlx": "radimagenet_mlx.mlx_model",
-    "RadImageNetInceptionV3Mlx": "radimagenet_mlx.mlx_model",
-    "RadImageNetResNet50Mlx": "radimagenet_mlx.mlx_model",
+    "RadImageNetDenseNet121": "radimagenet_mlx.mlx_model",
+    "RadImageNetInceptionResNetV2": "radimagenet_mlx.mlx_model",
+    "RadImageNetInceptionV3": "radimagenet_mlx.mlx_model",
+    "RadImageNetResNet50": "radimagenet_mlx.mlx_model",
     "global_average_pool": "radimagenet_mlx.features",
     "run": "radimagenet_mlx.medmlx",
     "load_model": "radimagenet_mlx.medmlx",
@@ -48,11 +48,11 @@ __all__ = [
     "OUTPUT_LAYER",
     "POOLED_OUTPUT_LAYER",
     "Architecture",
-    "RadImageNetDenseNet121Mlx",
-    "RadImageNetInceptionResNetV2Mlx",
-    "RadImageNetInceptionV3Mlx",
-    "RadImageNetMlx",
-    "RadImageNetResNet50Mlx",
+    "RadImageNet",
+    "RadImageNetDenseNet121",
+    "RadImageNetInceptionResNetV2",
+    "RadImageNetInceptionV3",
+    "RadImageNetResNet50",
     "global_average_pool",
     "load_model",
     "prepare_image",

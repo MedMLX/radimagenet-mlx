@@ -91,12 +91,12 @@ def test_complete_application_matches_independent_keras(
     tmp_path: Path, family: Architecture, suffix: str,
 ) -> None:
     """Compare seeded backbones, pooled features and optional classifiers with Keras."""
-    from radimagenet_mlx import RadImageNetMlx
+    from radimagenet_mlx import RadImageNet
 
     saved = recipe(family, suffix)
     path = tmp_path / "model.safetensors"
     checkpoint(path, saved)
-    model = RadImageNetMlx(path, architecture=family)
+    model = RadImageNet(path, architecture=family)
     images = cast(FloatArray, saved["images"])
     result = model.extract(images)
     backbone = recipe(family, "spatial")["expected"]
@@ -156,7 +156,7 @@ def test_safetensors_rejects_invalid_checkpoint(tmp_path: Path, damage: str) -> 
 @pytest.mark.metal
 def test_keras2_residual_lambdas_are_declarative_not_executable(tmp_path: Path) -> None:
     """Load a Keras 2 InceptionResNetV2 graph without executing its Lambda payloads."""
-    from radimagenet_mlx import RadImageNetMlx
+    from radimagenet_mlx import RadImageNet
 
     saved = recipe("inceptionresnetv2", "spatial")
     config = object_value(cast(JsonValue, json.loads(saved["model_config"].item())))
@@ -181,13 +181,13 @@ def test_keras2_residual_lambdas_are_declarative_not_executable(tmp_path: Path) 
     saved["model_config"] = np.asarray(json.dumps(config))
     path = tmp_path / "legacy.safetensors"
     checkpoint(path, saved)
-    assert_keras_close(RadImageNetMlx(path).spatial_features(saved["images"]), saved["expected"])
+    assert_keras_close(RadImageNet(path).spatial_features(saved["images"]), saved["expected"])
 
 
 @pytest.mark.metal
 def test_keras2_densenet_slash_names_preserve_exact_weights(tmp_path: Path) -> None:
     """Load a Keras 2 DenseNet121 graph with slash-delimited layer names."""
-    from radimagenet_mlx import RadImageNetMlx
+    from radimagenet_mlx import RadImageNet
 
     saved = recipe("densenet121", "spatial")
     names = {"conv1_conv": "conv1/conv", "conv1_bn": "conv1/bn"}
@@ -198,7 +198,7 @@ def test_keras2_densenet_slash_names_preserve_exact_weights(tmp_path: Path) -> N
     saved["weight_specs"] = np.asarray(json.dumps(_replace_names(specs, names)))
     path = tmp_path / "legacy-densenet.safetensors"
     checkpoint(path, saved)
-    model = RadImageNetMlx(path)
+    model = RadImageNet(path)
     assert "conv1/conv/kernel" in model.weights
     assert_keras_close(model.spatial_features(saved["images"]), saved["expected"])
 
@@ -207,11 +207,11 @@ def test_keras2_densenet_slash_names_preserve_exact_weights(tmp_path: Path) -> N
 def test_architecture_subclasses_enforce_expected_family(tmp_path: Path) -> None:
     """Public architecture subclasses accept their own family and reject others."""
     from radimagenet_mlx import (
-        RadImageNetDenseNet121Mlx,
-        RadImageNetInceptionResNetV2Mlx,
-        RadImageNetInceptionV3Mlx,
-        RadImageNetMlx,
-        RadImageNetResNet50Mlx,
+        RadImageNet,
+        RadImageNetDenseNet121,
+        RadImageNetInceptionResNetV2,
+        RadImageNetInceptionV3,
+        RadImageNetResNet50,
     )
 
     paths: dict[Architecture, Path] = {}
@@ -220,11 +220,11 @@ def test_architecture_subclasses_enforce_expected_family(tmp_path: Path) -> None
         checkpoint(path, recipe(family, "spatial"))
         paths[family] = path
 
-    classes: dict[Architecture, Callable[[Path], RadImageNetMlx]] = {
-        Architecture.RESNET50: RadImageNetResNet50Mlx,
-        Architecture.DENSENET121: RadImageNetDenseNet121Mlx,
-        Architecture.INCEPTIONV3: RadImageNetInceptionV3Mlx,
-        Architecture.INCEPTIONRESNETV2: RadImageNetInceptionResNetV2Mlx,
+    classes: dict[Architecture, Callable[[Path], RadImageNet]] = {
+        Architecture.RESNET50: RadImageNetResNet50,
+        Architecture.DENSENET121: RadImageNetDenseNet121,
+        Architecture.INCEPTIONV3: RadImageNetInceptionV3,
+        Architecture.INCEPTIONRESNETV2: RadImageNetInceptionResNetV2,
     }
     for family, cls in classes.items():
         instance = cls(paths[family])

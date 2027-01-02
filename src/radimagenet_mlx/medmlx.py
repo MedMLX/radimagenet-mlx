@@ -39,7 +39,7 @@ from radimagenet_mlx.features import POOLED_OUTPUT_LAYER
 from radimagenet_mlx.graph import Architecture, Input
 
 if TYPE_CHECKING:
-    from radimagenet_mlx.mlx_model import Inference, RadImageNetMlx
+    from radimagenet_mlx.mlx_model import Inference, RadImageNet
 
 
 def _declaration(model_id: str, label: str, peak_memory_gb: float) -> ModelDeclaration:
@@ -290,7 +290,7 @@ class RadImageNetModel:
         """Resolve the backbone's checkpoint without loading native weights."""
         self._architecture = _architecture(model)
         self.checkpoint = _checkpoint(model, self._architecture, weights_path)
-        self._encoder: RadImageNetMlx | None = None
+        self._encoder: RadImageNet | None = None
         self._closed = False
         stat = self.checkpoint.stat()
         self._identity = (
@@ -316,7 +316,7 @@ class RadImageNetModel:
             self._encoder = None
             import_mlx().clear_cache()
 
-    def _network(self) -> RadImageNetMlx:
+    def _network(self) -> RadImageNet:
         """Load once after input decode, rejecting changes to the bound file."""
         if self._closed:
             raise RuntimeError("RadImageNet model is closed")
@@ -325,10 +325,10 @@ class RadImageNetModel:
         if identity != self._identity:
             raise AssetNotReadyError("RadImageNet checkpoint changed; load the model again")
         if self._encoder is None:
-            from radimagenet_mlx.mlx_model import RadImageNetMlx
+            from radimagenet_mlx.mlx_model import RadImageNet
 
             with measure_stage("loading"):
-                self._encoder = RadImageNetMlx(self.checkpoint, architecture=self._architecture)
+                self._encoder = RadImageNet(self.checkpoint, architecture=self._architecture)
         return self._encoder
 
     def run(
@@ -407,7 +407,7 @@ def load_model(*, model: ModelId, weights_path: PathLike | None = None) -> RadIm
 
 @measure_stage("inference")
 def _infer(
-    encoder: RadImageNetMlx, array: FloatArray, selected: str,
+    encoder: RadImageNet, array: FloatArray, selected: str,
 ) -> tuple[FloatArray, FloatArray | None, FloatArray | None]:
     """Select the pooled or full native graph boundary before host transfer."""
     if selected == "pooled":
@@ -467,15 +467,15 @@ def run(
         targets = output_targets(
             output_dir, OUTPUT_FILES, overwrite=overwrite, inputs=[source, checkpoint]
         )
-        from radimagenet_mlx.mlx_model import RadImageNetMlx
+        from radimagenet_mlx.mlx_model import RadImageNet
 
         with measure_stage("loading"):
-            encoder = RadImageNetMlx(checkpoint, architecture=architecture, compile_graph=False)
+            encoder = RadImageNet(checkpoint, architecture=architecture, compile_graph=False)
         return _extract_image(encoder, checkpoint, decoded, targets, selected)
 
 
 def _extract_image(
-    encoder: RadImageNetMlx, checkpoint: Path, decoded: Image.Image, targets: dict[str, Path],
+    encoder: RadImageNet, checkpoint: Path, decoded: Image.Image, targets: dict[str, Path],
     selected: str,
 ) -> RunResult:
     """Prepare one decoded image, run the selected graph boundary and publish its files."""
@@ -486,7 +486,7 @@ def _extract_image(
 
 @measure_stage("writing")
 def _write_features(
-    encoder: RadImageNetMlx, checkpoint: Path, targets: dict[str, Path],
+    encoder: RadImageNet, checkpoint: Path, targets: dict[str, Path],
     features: FloatArray, spatial_features: FloatArray | None, predictions: FloatArray | None,
 ) -> RunResult:
     """Publish one image's selected arrays and metadata together."""

@@ -8,7 +8,7 @@ import pytest
 from _reference_checkpoint import load_reference, write_native_checkpoint
 
 if TYPE_CHECKING:
-    from radimagenet_mlx import RadImageNetResNet50Mlx
+    from radimagenet_mlx import RadImageNetResNet50
 
 FIXTURES = Path(__file__).parent / "fixtures"
 
@@ -27,8 +27,8 @@ def checkpoint(tmp_path_factory: pytest.TempPathFactory) -> Path:
 
 
 @pytest.fixture(scope="session")
-def encoder(checkpoint: Path) -> RadImageNetResNet50Mlx:
+def encoder(checkpoint: Path) -> RadImageNetResNet50:
     """Load the seeded ResNet50 checkpoint for Metal tests."""
-    from radimagenet_mlx import RadImageNetResNet50Mlx
+    from radimagenet_mlx import RadImageNetResNet50
 
-    return RadImageNetResNet50Mlx(checkpoint)
+    return RadImageNetResNet50(checkpoint)

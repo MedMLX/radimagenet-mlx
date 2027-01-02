@@ -177,7 +177,7 @@ def test_pooled_batch_session_matches_full_features(
     cases = ("rgb", "slice_gray", "gray", "rgba", "rgb_downsample")
     images = [str(write_png(tmp_path, case)) for case in cases]
     folders = [str(tmp_path / f"image-{i}") for i in range(len(images))]
-    encoder = mlx_model.RadImageNetMlx(checkpoint)
+    encoder = mlx_model.RadImageNet(checkpoint)
     prepared = np.concatenate([
         medmlx.prepare_image(Path(path), encoder.graph.input_size) for path in images
     ])
@@ -199,7 +199,7 @@ def test_pooled_batch_session_matches_full_features(
         def no_reload(*_args: object, **_kwargs: object) -> NoReturn:
             raise AssertionError("a loaded model reloaded its network")
 
-        monkeypatch.setattr(mlx_model, "RadImageNetMlx", no_reload)
+        monkeypatch.setattr(mlx_model, "RadImageNet", no_reload)
         pooled = list(session.run_batch(
             image_paths=images, output_dirs=folders, batch_size=4,
             output_selection="pooled", overwrite=True,

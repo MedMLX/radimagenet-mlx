@@ -162,15 +162,15 @@ predictions require a checkpoint that includes a classifier.
 
 ```python
 from pathlib import Path
-from radimagenet_mlx import RadImageNetResNet50Mlx, prepare_image
+from radimagenet_mlx import RadImageNetResNet50, prepare_image
 
-encoder = RadImageNetResNet50Mlx(Path("RadImageNet-ResNet50_notop.safetensors"))
+encoder = RadImageNetResNet50(Path("RadImageNet-ResNet50_notop.safetensors"))
 images = prepare_image(Path("slice.png"))  # float32 NHWC, shape (1, 224, 224, 3)
 features = encoder(images)  # (1, 2048)
 spatial = encoder.spatial_features(images)  # (1, 7, 7, 2048)
 ```
 
-- `RadImageNetMlx(checkpoint_file)` detects the architecture; the family classes also
+- `RadImageNet(checkpoint_file)` detects the architecture; the family classes also
   enforce it.
 - `extract(images)` returns spatial features, pooled features and any classifier
   predictions in one pass, and `predict` refuses checkpoints without a classifier.

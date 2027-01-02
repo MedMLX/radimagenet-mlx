@@ -159,7 +159,7 @@ def _apply_node(
     raise ValueError(f"Unexpected graph operation: {op}")
 
 
-class RadImageNetMlx:
+class RadImageNet:
     """Load a safetensors graph without importing TensorFlow.
 
     Inputs are prepared NHWC float32 arrays ``(B, H, W, 3)``: this class does no
@@ -310,8 +310,8 @@ class RadImageNetMlx:
         return self.predict(images) if self.has_classifier else self.features(images)
 
 
-class _ArchitectureEncoder(RadImageNetMlx):
-    """``RadImageNetMlx`` bound to one declared architecture family."""
+class _ArchitectureEncoder(RadImageNet):
+    """``RadImageNet`` bound to one declared architecture family."""
 
     _architecture: ClassVar[Architecture]
 
@@ -320,25 +320,25 @@ class _ArchitectureEncoder(RadImageNetMlx):
         super().__init__(checkpoint, architecture=self._architecture)
 
 
-class RadImageNetResNet50Mlx(_ArchitectureEncoder):
-    """``RadImageNetMlx`` that rejects any checkpoint other than ResNet50."""
+class RadImageNetResNet50(_ArchitectureEncoder):
+    """``RadImageNet`` that rejects any checkpoint other than ResNet50."""
 
     _architecture = Architecture.RESNET50
 
 
-class RadImageNetDenseNet121Mlx(_ArchitectureEncoder):
-    """``RadImageNetMlx`` that rejects any checkpoint other than DenseNet121."""
+class RadImageNetDenseNet121(_ArchitectureEncoder):
+    """``RadImageNet`` that rejects any checkpoint other than DenseNet121."""
 
     _architecture = Architecture.DENSENET121
 
 
-class RadImageNetInceptionV3Mlx(_ArchitectureEncoder):
-    """``RadImageNetMlx`` that rejects any checkpoint other than InceptionV3."""
+class RadImageNetInceptionV3(_ArchitectureEncoder):
+    """``RadImageNet`` that rejects any checkpoint other than InceptionV3."""
 
     _architecture = Architecture.INCEPTIONV3
 
 
-class RadImageNetInceptionResNetV2Mlx(_ArchitectureEncoder):
-    """``RadImageNetMlx`` that rejects any checkpoint other than InceptionResNetV2."""
+class RadImageNetInceptionResNetV2(_ArchitectureEncoder):
+    """``RadImageNet`` that rejects any checkpoint other than InceptionResNetV2."""
 
     _architecture = Architecture.INCEPTIONRESNETV2
